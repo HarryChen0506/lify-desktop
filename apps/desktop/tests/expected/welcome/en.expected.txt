@@ -1,6 +1,6 @@
-DeepSeek Harness
-DeepSeek Harness
-Welcome to DeepSeek Harness
+Lify
+Lify
+Welcome to Lify
 Build potential. Explore intelligence.
 Sign in
 Add API Key

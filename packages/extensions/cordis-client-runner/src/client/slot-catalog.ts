@@ -1472,8 +1472,8 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     key: 'conversation.hero.brand.mark',
     kind: 'single',
     scope: 'root',
-    summary: 'Brand mark shown before the blank-session headline.',
-    doc: 'Brand mark shown before the blank-session headline.',
+    summary: 'Optional brand mark shown before the blank-session headline.',
+    doc: 'Optional brand mark shown before the blank-session headline.',
     registerOptions: [],
     ownerProps: [
       '/** Brand-mark presentation selected by the blank home. */\nexport interface HeroBrandMarkOwnerProps {\n  /** Requested square edge in pixels. */\n  size: number\n}',
@@ -1567,8 +1567,8 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     key: 'conversation.hero.headline',
     kind: 'hoc',
     scope: 'root',
-    summary: 'Layers wrapping the default headline text of the standalone blank home; a layer that omits `children` replaces that text, and the preview badge still follows it.',
-    doc: 'Layers wrapping the default headline text of the standalone blank home; a layer that omits `children`\nreplaces that text, and the preview badge still follows it. An owner `headline` and embedded occurrences\nrender outside this slot.',
+    summary: 'Layers wrapping the default slogan of the standalone blank home.',
+    doc: 'Layers wrapping the default slogan of the standalone blank home. A layer that omits `children` replaces\nthe slogan and inherits the headline typography. The preview badge, owner headlines and embedded headlines\nrender outside this slot.',
     registerOptions: [
       {
         name: 'id',
@@ -6623,7 +6623,6 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'an entry in \'sidebar\' (client-ui-sidebar), so it exists while that entry is mounted',
     occupants: [
-      'client-ui-brand-official OfficialBrandName',
       'experimental-liveshare ViewerBrandName',
     ],
     replaceRisk: 'shadows-shipped-ui',

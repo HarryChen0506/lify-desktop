@@ -25,10 +25,9 @@ async function pixels(page: Page, url: string, size: number) {
     for (let y = 0; y < size; y += 1) {
       for (let x = 0; x < size; x += 1) {
         const at = (y * size + x) * 4
-        // Measure contrast over white so transparent corners cannot count as whale ink.
-        const opacity = data[at + 3]! / 255
-        const brightness = (data[at]! + data[at + 1]! + data[at + 2]!) * opacity + 765 * (1 - opacity)
-        if (brightness >= 384) continue
+        // Chroma counts both the blue stroke and the teal dot against the white tile.
+        const channels = [data[at]!, data[at + 1]!, data[at + 2]!]
+        if (data[at + 3]! === 0 || Math.max(...channels) - Math.min(...channels) < 60) continue
         ink += 1
         radius = Math.max(radius, Math.hypot(x - (size - 1) / 2, y - (size - 1) / 2))
       }
@@ -66,7 +65,7 @@ it('ships install metadata with the built web application', async () => {
   expect(index).toContain('<link rel="manifest" href="./manifest.webmanifest" />')
   expect(index).toContain('<link rel="apple-touch-icon" href="./apple-touch-icon.png" />')
   expect(index).toContain('<meta name="mobile-web-app-capable" content="yes" />')
-  expect(index).toContain('<meta name="apple-mobile-web-app-title" content="DSH" />')
+  expect(index).toContain('<meta name="apple-mobile-web-app-title" content="Lify" />')
   // No `theme-color` here: `ThemePresenter` owns the single metadata node and
   // follows the resolved in-application theme, which a static media query
   // cannot. The manifest's `theme_color` covers the surrounding chrome before
@@ -77,8 +76,8 @@ it('ships install metadata with the built web application', async () => {
   // so only an absent `id`, which defaults to the resolved `start_url`, gives
   // each mount its own identity. `public-mount.e2e.ts` reads the resolved form.
   expect(manifest).toEqual({
-    name: 'DeepSeek Harness',
-    short_name: 'DSH',
+    name: 'Lify',
+    short_name: 'Lify',
     start_url: './',
     scope: './',
     // `standalone` keeps the phone's status bar; `fullscreen` hides it and the
@@ -134,9 +133,10 @@ it('ships fixed-color favicons selected by document media queries', async () => 
   const light = await readFile(join(DIST_ROOT, 'favicon.svg'), 'utf8')
   const dark = await readFile(join(DIST_ROOT, 'favicon-dark.svg'), 'utf8')
   expect(light).not.toContain('<style>')
-  expect(light).toContain('fill="#000"')
+  expect(light).toContain('fill="url(#lify-ink)"')
   expect(dark).toContain('fill="#fff"')
-  expect(dark.replace('fill="#fff"', 'fill="#000"')).toBe(light)
+  expect(dark).toContain('fill="#25d6b4"')
+  expect(dark.match(/\bd="[^"]+"/u)?.[0]).toBe(light.match(/\bd="[^"]+"/u)?.[0])
 })
 
 it('preserves fractional coverage along the Apple icon curves', async () => {
@@ -154,22 +154,22 @@ it('preserves fractional coverage along the Apple icon curves', async () => {
       const context = canvas.getContext('2d')!
       context.drawImage(image, 0, 0, 180, 180)
       const { data } = context.getImageData(0, 0, 180, 180)
-      const brightness = (x: number, y: number): number => {
+      const chroma = (x: number, y: number): number => {
         const at = (y * 180 + x) * 4
-        return (data[at]! + data[at + 1]! + data[at + 2]!) / 3
+        const channels = [data[at]!, data[at + 1]!, data[at + 2]!]
+        return Math.max(...channels) - Math.min(...channels)
       }
       let partial = 0
       for (let y = 1; y < 179; y += 1) {
         for (let x = 1; x < 179; x += 1) {
-          const value = brightness(x, y)
-          if (value <= 85 || value >= 200) continue
-          // Neighboring ink and background distinguish edge coverage from the
-          // source's gradients and shadows, which remain in both renderings.
+          const value = chroma(x, y)
+          if (value <= 12 || value >= 90) continue
+          // Neighboring ink and background identify fractional edge coverage.
           const neighbors: number[] = []
           for (let dy = -1; dy <= 1; dy += 1) {
-            for (let dx = -1; dx <= 1; dx += 1) neighbors.push(brightness(x + dx, y + dy))
+            for (let dx = -1; dx <= 1; dx += 1) neighbors.push(chroma(x + dx, y + dy))
           }
-          if (Math.min(...neighbors) < 70 && Math.max(...neighbors) > 220) partial += 1
+          if (Math.min(...neighbors) < 3 && Math.max(...neighbors) > 125) partial += 1
         }
       }
       return partial

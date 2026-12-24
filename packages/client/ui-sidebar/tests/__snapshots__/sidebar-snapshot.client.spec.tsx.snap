@@ -20,14 +20,25 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
         data-sidebar-toggle="true"
         type="button"
       >
-        <svg
+        <span
           aria-hidden="true"
-          class="panelIcon"
-          data-content="d95b7908"
-          data-icon="dsw-icon-panel-left-outline-regular"
-          height="16"
-          width="16"
-        />
+          class="railMark"
+        >
+          <div
+            data-plugin=""
+            data-slot="sidebar.brand.mark"
+            style="display: contents;"
+          >
+            <img
+              alt=""
+              aria-hidden="true"
+              draggable="false"
+              height="24"
+              src="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20width='40'%20height='40'%20viewBox='120%20120%20784%20784'%3e%3cstyle%3e%20.dark%20{%20display:%20none%20}%20@media%20(prefers-color-scheme:%20dark)%20{%20.light%20{%20display:%20none%20}%20.dark%20{%20display:%20inline%20}%20}%20%3c/style%3e%3cg%20class='light'%3e%3csvg%20width='1024'%20height='1024'%20viewBox='32%2032%20336%20336'%3e%3cpath%20fill='%230f1115'%20fill-rule='evenodd'%20d='M208%20109C213%2095%20221%2089%20230%2091c10%201%2013%2011%209%2024-12%2047-33%2092-53%20125%2022%2013%2054%2034%2070%2037%2012%202%2018-6%2020-18l4-50c1-8%206-13%2013-11%207%201%209%207%207%2015l-8%2050c-3%2022-14%2034-33%2034-27%200-59-18-87-38-18%2023-39%2042-60%2040-16-1-25-13-21-29%204-23%2024-44%2047-45%2010%200%2016%202%2023%205%2018-28%2034-80%2047-121ZM151%20247c-7-5-15-7-22-2-10%206-19%2023-15%2032%203%207%2011%202%2018-5%207-7%2013-16%2019-25Z'/%3e%3ccircle%20cx='290'%20cy='161'%20r='16'%20fill='%23008287'/%3e%3c/svg%3e%3c/g%3e%3cg%20class='dark'%3e%3csvg%20width='1024'%20height='1024'%20viewBox='32%2032%20336%20336'%3e%3cpath%20fill='%23f9fafb'%20fill-rule='evenodd'%20d='M208%20109C213%2095%20221%2089%20230%2091c10%201%2013%2011%209%2024-12%2047-33%2092-53%20125%2022%2013%2054%2034%2070%2037%2012%202%2018-6%2020-18l4-50c1-8%206-13%2013-11%207%201%209%207%207%2015l-8%2050c-3%2022-14%2034-33%2034-27%200-59-18-87-38-18%2023-39%2042-60%2040-16-1-25-13-21-29%204-23%2024-44%2047-45%2010%200%2016%202%2023%205%2018-28%2034-80%2047-121ZM151%20247c-7-5-15-7-22-2-10%206-19%2023-15%2032%203%207%2011%202%2018-5%207-7%2013-16%2019-25Z'/%3e%3ccircle%20cx='290'%20cy='161'%20r='16'%20fill='%2325d6b4'/%3e%3c/svg%3e%3c/g%3e%3c/svg%3e"
+              width="24"
+            />
+          </div>
+        </span>
         <div
           data-plugin=""
           data-slot="sidebar.toggle.badge"
@@ -148,12 +159,12 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
                 class="copyVersion"
                 data-copy-version="true"
               >
-                <svg
+                <img
+                  alt=""
                   aria-hidden="true"
-                  data-content="965fe321"
-                  fill="none"
-                  height="17.6580310880829"
-                  viewBox="0 0 23.16 17.04"
+                  draggable="false"
+                  height="24"
+                  src="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20width='40'%20height='40'%20viewBox='120%20120%20784%20784'%3e%3cstyle%3e%20.dark%20{%20display:%20none%20}%20@media%20(prefers-color-scheme:%20dark)%20{%20.light%20{%20display:%20none%20}%20.dark%20{%20display:%20inline%20}%20}%20%3c/style%3e%3cg%20class='light'%3e%3csvg%20width='1024'%20height='1024'%20viewBox='32%2032%20336%20336'%3e%3cpath%20fill='%230f1115'%20fill-rule='evenodd'%20d='M208%20109C213%2095%20221%2089%20230%2091c10%201%2013%2011%209%2024-12%2047-33%2092-53%20125%2022%2013%2054%2034%2070%2037%2012%202%2018-6%2020-18l4-50c1-8%206-13%2013-11%207%201%209%207%207%2015l-8%2050c-3%2022-14%2034-33%2034-27%200-59-18-87-38-18%2023-39%2042-60%2040-16-1-25-13-21-29%204-23%2024-44%2047-45%2010%200%2016%202%2023%205%2018-28%2034-80%2047-121ZM151%20247c-7-5-15-7-22-2-10%206-19%2023-15%2032%203%207%2011%202%2018-5%207-7%2013-16%2019-25Z'/%3e%3ccircle%20cx='290'%20cy='161'%20r='16'%20fill='%23008287'/%3e%3c/svg%3e%3c/g%3e%3cg%20class='dark'%3e%3csvg%20width='1024'%20height='1024'%20viewBox='32%2032%20336%20336'%3e%3cpath%20fill='%23f9fafb'%20fill-rule='evenodd'%20d='M208%20109C213%2095%20221%2089%20230%2091c10%201%2013%2011%209%2024-12%2047-33%2092-53%20125%2022%2013%2054%2034%2070%2037%2012%202%2018-6%2020-18l4-50c1-8%206-13%2013-11%207%201%209%207%207%2015l-8%2050c-3%2022-14%2034-33%2034-27%200-59-18-87-38-18%2023-39%2042-60%2040-16-1-25-13-21-29%204-23%2024-44%2047-45%2010%200%2016%202%2023%205%2018-28%2034-80%2047-121ZM151%20247c-7-5-15-7-22-2-10%206-19%2023-15%2032%203%207%2011%202%2018-5%207-7%2013-16%2019-25Z'/%3e%3ccircle%20cx='290'%20cy='161'%20r='16'%20fill='%2325d6b4'/%3e%3c/svg%3e%3c/g%3e%3c/svg%3e"
                   width="24"
                 />
               </span>
@@ -168,19 +179,10 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
               style="display: contents;"
             >
               <span
-                class="localBuildBrand copyVersion"
+                class="buildVersion copyVersion"
                 data-copy-version="true"
               >
-                <span
-                  class="localBuildTitle"
-                >
-                  DSH Local Build
-                </span>
-                <span
-                  class="buildVersion"
-                >
-                  1.2.3-rc.4-abc1234-dirty
-                </span>
+                1.2.3-rc.4-abc1234-dirty
               </span>
             </div>
           </span>
@@ -194,7 +196,6 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
       >
         <svg
           aria-hidden="true"
-          class="panelIcon"
           data-content="d95b7908"
           data-icon="dsw-icon-panel-left-outline-regular"
           height="16"
@@ -315,24 +316,16 @@ exports[`sidebar shell snapshots > renders the collapsed rail after the crossfad
             data-slot="sidebar.brand.mark"
             style="display: contents;"
           >
-            <svg
+            <img
+              alt=""
               aria-hidden="true"
-              data-content="965fe321"
-              fill="none"
-              height="17.6580310880829"
-              viewBox="0 0 23.16 17.04"
+              draggable="false"
+              height="24"
+              src="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20width='40'%20height='40'%20viewBox='120%20120%20784%20784'%3e%3cstyle%3e%20.dark%20{%20display:%20none%20}%20@media%20(prefers-color-scheme:%20dark)%20{%20.light%20{%20display:%20none%20}%20.dark%20{%20display:%20inline%20}%20}%20%3c/style%3e%3cg%20class='light'%3e%3csvg%20width='1024'%20height='1024'%20viewBox='32%2032%20336%20336'%3e%3cpath%20fill='%230f1115'%20fill-rule='evenodd'%20d='M208%20109C213%2095%20221%2089%20230%2091c10%201%2013%2011%209%2024-12%2047-33%2092-53%20125%2022%2013%2054%2034%2070%2037%2012%202%2018-6%2020-18l4-50c1-8%206-13%2013-11%207%201%209%207%207%2015l-8%2050c-3%2022-14%2034-33%2034-27%200-59-18-87-38-18%2023-39%2042-60%2040-16-1-25-13-21-29%204-23%2024-44%2047-45%2010%200%2016%202%2023%205%2018-28%2034-80%2047-121ZM151%20247c-7-5-15-7-22-2-10%206-19%2023-15%2032%203%207%2011%202%2018-5%207-7%2013-16%2019-25Z'/%3e%3ccircle%20cx='290'%20cy='161'%20r='16'%20fill='%23008287'/%3e%3c/svg%3e%3c/g%3e%3cg%20class='dark'%3e%3csvg%20width='1024'%20height='1024'%20viewBox='32%2032%20336%20336'%3e%3cpath%20fill='%23f9fafb'%20fill-rule='evenodd'%20d='M208%20109C213%2095%20221%2089%20230%2091c10%201%2013%2011%209%2024-12%2047-33%2092-53%20125%2022%2013%2054%2034%2070%2037%2012%202%2018-6%2020-18l4-50c1-8%206-13%2013-11%207%201%209%207%207%2015l-8%2050c-3%2022-14%2034-33%2034-27%200-59-18-87-38-18%2023-39%2042-60%2040-16-1-25-13-21-29%204-23%2024-44%2047-45%2010%200%2016%202%2023%205%2018-28%2034-80%2047-121ZM151%20247c-7-5-15-7-22-2-10%206-19%2023-15%2032%203%207%2011%202%2018-5%207-7%2013-16%2019-25Z'/%3e%3ccircle%20cx='290'%20cy='161'%20r='16'%20fill='%2325d6b4'/%3e%3c/svg%3e%3c/g%3e%3c/svg%3e"
               width="24"
             />
           </div>
         </span>
-        <svg
-          aria-hidden="true"
-          class="panelIcon"
-          data-content="d95b7908"
-          data-icon="dsw-icon-panel-left-outline-regular"
-          height="18"
-          width="18"
-        />
         <div
           data-plugin=""
           data-slot="sidebar.toggle.badge"
@@ -453,12 +446,12 @@ exports[`sidebar shell snapshots > renders the expanded column (wordmark, capsul
                 class="copyVersion"
                 data-copy-version="true"
               >
-                <svg
+                <img
+                  alt=""
                   aria-hidden="true"
-                  data-content="965fe321"
-                  fill="none"
-                  height="17.6580310880829"
-                  viewBox="0 0 23.16 17.04"
+                  draggable="false"
+                  height="24"
+                  src="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20width='40'%20height='40'%20viewBox='120%20120%20784%20784'%3e%3cstyle%3e%20.dark%20{%20display:%20none%20}%20@media%20(prefers-color-scheme:%20dark)%20{%20.light%20{%20display:%20none%20}%20.dark%20{%20display:%20inline%20}%20}%20%3c/style%3e%3cg%20class='light'%3e%3csvg%20width='1024'%20height='1024'%20viewBox='32%2032%20336%20336'%3e%3cpath%20fill='%230f1115'%20fill-rule='evenodd'%20d='M208%20109C213%2095%20221%2089%20230%2091c10%201%2013%2011%209%2024-12%2047-33%2092-53%20125%2022%2013%2054%2034%2070%2037%2012%202%2018-6%2020-18l4-50c1-8%206-13%2013-11%207%201%209%207%207%2015l-8%2050c-3%2022-14%2034-33%2034-27%200-59-18-87-38-18%2023-39%2042-60%2040-16-1-25-13-21-29%204-23%2024-44%2047-45%2010%200%2016%202%2023%205%2018-28%2034-80%2047-121ZM151%20247c-7-5-15-7-22-2-10%206-19%2023-15%2032%203%207%2011%202%2018-5%207-7%2013-16%2019-25Z'/%3e%3ccircle%20cx='290'%20cy='161'%20r='16'%20fill='%23008287'/%3e%3c/svg%3e%3c/g%3e%3cg%20class='dark'%3e%3csvg%20width='1024'%20height='1024'%20viewBox='32%2032%20336%20336'%3e%3cpath%20fill='%23f9fafb'%20fill-rule='evenodd'%20d='M208%20109C213%2095%20221%2089%20230%2091c10%201%2013%2011%209%2024-12%2047-33%2092-53%20125%2022%2013%2054%2034%2070%2037%2012%202%2018-6%2020-18l4-50c1-8%206-13%2013-11%207%201%209%207%207%2015l-8%2050c-3%2022-14%2034-33%2034-27%200-59-18-87-38-18%2023-39%2042-60%2040-16-1-25-13-21-29%204-23%2024-44%2047-45%2010%200%2016%202%2023%205%2018-28%2034-80%2047-121ZM151%20247c-7-5-15-7-22-2-10%206-19%2023-15%2032%203%207%2011%202%2018-5%207-7%2013-16%2019-25Z'/%3e%3ccircle%20cx='290'%20cy='161'%20r='16'%20fill='%2325d6b4'/%3e%3c/svg%3e%3c/g%3e%3c/svg%3e"
                   width="24"
                 />
               </span>
@@ -473,19 +466,10 @@ exports[`sidebar shell snapshots > renders the expanded column (wordmark, capsul
               style="display: contents;"
             >
               <span
-                class="localBuildBrand copyVersion"
+                class="buildVersion copyVersion"
                 data-copy-version="true"
               >
-                <span
-                  class="localBuildTitle"
-                >
-                  DSH Local Build
-                </span>
-                <span
-                  class="buildVersion"
-                >
-                  1.2.3-rc.4-abc1234-dirty
-                </span>
+                1.2.3-rc.4-abc1234-dirty
               </span>
             </div>
           </span>
@@ -499,7 +483,6 @@ exports[`sidebar shell snapshots > renders the expanded column (wordmark, capsul
       >
         <svg
           aria-hidden="true"
-          class="panelIcon"
           data-content="d95b7908"
           data-icon="dsw-icon-panel-left-outline-regular"
           height="16"
@@ -626,12 +609,12 @@ exports[`sidebar shell snapshots > renders the expanded column in the default lo
                 class="copyVersion"
                 data-copy-version="true"
               >
-                <svg
+                <img
+                  alt=""
                   aria-hidden="true"
-                  data-content="965fe321"
-                  fill="none"
-                  height="17.6580310880829"
-                  viewBox="0 0 23.16 17.04"
+                  draggable="false"
+                  height="24"
+                  src="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20width='40'%20height='40'%20viewBox='120%20120%20784%20784'%3e%3cstyle%3e%20.dark%20{%20display:%20none%20}%20@media%20(prefers-color-scheme:%20dark)%20{%20.light%20{%20display:%20none%20}%20.dark%20{%20display:%20inline%20}%20}%20%3c/style%3e%3cg%20class='light'%3e%3csvg%20width='1024'%20height='1024'%20viewBox='32%2032%20336%20336'%3e%3cpath%20fill='%230f1115'%20fill-rule='evenodd'%20d='M208%20109C213%2095%20221%2089%20230%2091c10%201%2013%2011%209%2024-12%2047-33%2092-53%20125%2022%2013%2054%2034%2070%2037%2012%202%2018-6%2020-18l4-50c1-8%206-13%2013-11%207%201%209%207%207%2015l-8%2050c-3%2022-14%2034-33%2034-27%200-59-18-87-38-18%2023-39%2042-60%2040-16-1-25-13-21-29%204-23%2024-44%2047-45%2010%200%2016%202%2023%205%2018-28%2034-80%2047-121ZM151%20247c-7-5-15-7-22-2-10%206-19%2023-15%2032%203%207%2011%202%2018-5%207-7%2013-16%2019-25Z'/%3e%3ccircle%20cx='290'%20cy='161'%20r='16'%20fill='%23008287'/%3e%3c/svg%3e%3c/g%3e%3cg%20class='dark'%3e%3csvg%20width='1024'%20height='1024'%20viewBox='32%2032%20336%20336'%3e%3cpath%20fill='%23f9fafb'%20fill-rule='evenodd'%20d='M208%20109C213%2095%20221%2089%20230%2091c10%201%2013%2011%209%2024-12%2047-33%2092-53%20125%2022%2013%2054%2034%2070%2037%2012%202%2018-6%2020-18l4-50c1-8%206-13%2013-11%207%201%209%207%207%2015l-8%2050c-3%2022-14%2034-33%2034-27%200-59-18-87-38-18%2023-39%2042-60%2040-16-1-25-13-21-29%204-23%2024-44%2047-45%2010%200%2016%202%2023%205%2018-28%2034-80%2047-121ZM151%20247c-7-5-15-7-22-2-10%206-19%2023-15%2032%203%207%2011%202%2018-5%207-7%2013-16%2019-25Z'/%3e%3ccircle%20cx='290'%20cy='161'%20r='16'%20fill='%2325d6b4'/%3e%3c/svg%3e%3c/g%3e%3c/svg%3e"
                   width="24"
                 />
               </span>
@@ -646,19 +629,10 @@ exports[`sidebar shell snapshots > renders the expanded column in the default lo
               style="display: contents;"
             >
               <span
-                class="localBuildBrand copyVersion"
+                class="buildVersion copyVersion"
                 data-copy-version="true"
               >
-                <span
-                  class="localBuildTitle"
-                >
-                  DSH 本地构建
-                </span>
-                <span
-                  class="buildVersion"
-                >
-                  1.2.3-rc.4-abc1234-dirty
-                </span>
+                1.2.3-rc.4-abc1234-dirty
               </span>
             </div>
           </span>
@@ -672,7 +646,6 @@ exports[`sidebar shell snapshots > renders the expanded column in the default lo
       >
         <svg
           aria-hidden="true"
-          class="panelIcon"
           data-content="d95b7908"
           data-icon="dsw-icon-panel-left-outline-regular"
           height="16"

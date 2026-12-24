@@ -10,7 +10,9 @@ export interface DevelopmentAppOptions {
   readonly appRoot: string
   readonly directory: string
   readonly home: string
+  readonly agentsHome: string
   readonly userData: string
+  readonly primaryRuntimeDir: string
   readonly mainPort: number
   readonly rendererPort: number
   readonly hostPort: number
@@ -29,22 +31,26 @@ export function prepareDevelopmentApp(options: DevelopmentAppOptions): string {
   const bundle = join(options.directory, 'Harness Dev.app')
   const executable = join(bundle, 'Contents', 'MacOS', 'HarnessDev')
   const stamp = join(bundle, 'Contents', 'Resources', 'dsh-development.json')
+  const icon = readFileSync(join(options.appRoot, 'resources', 'icon-macos.icns'))
   const launcher = developmentLauncher(options, bundle)
-  const identity = JSON.stringify({ ...options, launcher, plist: readFileSync(join(source, 'Contents', 'Info.plist'), 'utf8') })
+  const values = {
+    CFBundleIdentifier: `com.deepseek.harness.dev.${createHash('sha256').update(options.appRoot).digest('hex').slice(0, 12)}`,
+    CFBundleName: 'Lify Desktop',
+    CFBundleDisplayName: 'Lify Desktop',
+    CFBundleExecutable: 'HarnessDev',
+    CFBundleIconFile: 'Lify.icns',
+    CFBundleURLTypes: [{ CFBundleURLName: 'Lify Desktop', CFBundleURLSchemes: ['dsh'], CFBundleTypeRole: 'Viewer' }],
+  }
+  const identity = JSON.stringify({ ...options, launcher, plist: readFileSync(join(source, 'Contents', 'Info.plist'), 'utf8'),
+    values, icon: createHash('sha256').update(icon).digest('hex') })
   if (!existsSync(stamp) || readFileSync(stamp, 'utf8') !== identity) {
     rmSync(bundle, { recursive: true, force: true })
     execFileSync('/usr/bin/ditto', [source, bundle])
     const plist = join(bundle, 'Contents', 'Info.plist')
-    const values = {
-      CFBundleIdentifier: `com.deepseek.harness.dev.${createHash('sha256').update(options.appRoot).digest('hex').slice(0, 12)}`,
-      CFBundleName: 'Harness Dev',
-      CFBundleDisplayName: 'Harness Dev',
-      CFBundleExecutable: 'HarnessDev',
-      CFBundleURLTypes: [{ CFBundleURLName: 'DeepSeek Harness', CFBundleURLSchemes: ['dsh'], CFBundleTypeRole: 'Viewer' }],
-    }
     for (const [key, value] of Object.entries(values)) {
       execFileSync('/usr/bin/plutil', ['-replace', key, '-json', JSON.stringify(value), plist])
     }
+    writeFileSync(join(bundle, 'Contents', 'Resources', 'Lify.icns'), icon)
     writeFileSync(executable, launcher, { mode: 0o755 })
     writeFileSync(stamp, identity, { mode: 0o600 })
     execFileSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', bundle], { stdio: 'pipe' })
@@ -62,7 +68,9 @@ export function prepareDevelopmentApp(options: DevelopmentAppOptions): string {
 export function developmentLauncher(options: DevelopmentAppOptions, bundle: string): string {
   const environment = {
     DSH_HOME: options.home,
+    DSH_AGENTS_HOME: options.agentsHome,
     DSH_DESKTOP_DEV_APP: '1',
+    DSH_DESKTOP_PRIMARY_RUNTIME_DIR: options.primaryRuntimeDir,
     DSH_DESKTOP_HOST_INSPECT_PORT: String(options.hostPort),
     DSH_DESKTOP_OPEN_DEVTOOLS: options.openDevtools,
     ELECTRON_ENABLE_LOGGING: '1',

@@ -15,6 +15,8 @@ export interface DesktopElectronBuilderConfig {
   readonly extraResources: readonly { readonly from: string, readonly to: 'runtime' | 'icon.png' | 'tray.ico' }[]
   readonly mac: {
     readonly extendInfo: {
+      readonly CFBundleName: string
+      readonly CFBundleDisplayName: string
       readonly CFBundleLocalizations: readonly string[]
       readonly NSMicrophoneUsageDescription: string
     }

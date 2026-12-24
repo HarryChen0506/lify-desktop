@@ -1285,7 +1285,7 @@ async function main(): Promise<void> {
   const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
     : join(process.resourcesPath, 'icon.png')
   app.setAboutPanelOptions({
-    applicationName: 'DeepSeek Harness',
+    applicationName: currentDesktopLocale().messages.aboutProduct,
     applicationVersion: app.getVersion(),
     // The release has no separate build number; omit Electron's bundle version.
     version: '',
@@ -1374,7 +1374,7 @@ async function main(): Promise<void> {
       // The hidden Quit menu item registers Ctrl+Q for the custom Linux caption.
       if (process.platform === 'linux') return [...windowsDevToolsShortcuts, { ...quitMenuItem(), visible: false }]
       return [{
-        label: darwin ? app.name : currentDesktopLocale().messages.application,
+        label: currentDesktopLocale().messages.aboutProduct,
         submenu: [...applicationItems(), devToolsF12Shortcut],
       }, ...platformMenus()]
     }

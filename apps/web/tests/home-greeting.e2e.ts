@@ -1,4 +1,4 @@
-/** Keyless real-profile checks for the account greeting on the blank-home headline. */
+/** Keyless profile checks for the welcome slogan and account greeting. */
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, type Browser } from 'playwright'
@@ -12,11 +12,12 @@ import {
 import { ZH_BROWSER_LOCALE } from './support.ts'
 
 const PROFILE_NAME = '小鲸'
+const BRAND_SLOGAN = 'Liferiver Intelligence For You'
 const HEADLINE_SLOT = '[data-slot="conversation.hero.headline"]'
 /** Where the headline slot forwards the default headline; a greeting replaces it. */
 const DEFAULT_HEADLINE_OUTLET = '[data-slot-children="conversation.hero.headline"]'
-/** The title group: what the headline slot renders, followed by the preview badge. */
-const TITLE_GROUP = `span:has(> ${HEADLINE_SLOT})`
+/** The welcome title and its preview badge. */
+const TITLE_GROUP = `div:has(> span > span > ${HEADLINE_SLOT})`
 const EXPECTED_DIR = fileURLToPath(new URL('./expected/home-greeting', import.meta.url))
 
 /**
@@ -88,5 +89,46 @@ describe('account greeting on the blank home of the default web profile', () => 
     }
     await compareOrRefreshGolden(join(EXPECTED_DIR, 'headline.expected.md'), observations.join('\n\n'), webSnapshotMode())
     await assertFixtureInventory(EXPECTED_DIR, ['headline.expected.md'])
+  })
+
+  it('highlights the four brand initials and keeps the slogan on its own centered line at both sizes', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: ZH_BROWSER_LOCALE, colorScheme: 'light' })
+    try {
+      await page.clock.setFixedTime(Date.parse('2026-12-10T08:30:05+08:00'))
+      await page.goto(scaffold.authenticatedUrl)
+      const slogan = page.getByText(BRAND_SLOGAN, { exact: true })
+      const mark = page.locator('[data-slot="conversation.hero.brand.mark"] img')
+      const badge = page.locator(TITLE_GROUP).getByText('预览版', { exact: true })
+      await slogan.waitFor()
+      await page.evaluate(async () => { await document.fonts.ready })
+
+      const initials = () => slogan.evaluate(node => {
+        const textColor = getComputedStyle(node).color
+        return Array.from(node.children, initial => ({
+          text: initial.textContent,
+          highlighted: getComputedStyle(initial).color !== textColor,
+        }))
+      })
+      const highlighted = Array.from('LIFY', text => ({ text, highlighted: true }))
+      for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.emulateMedia({ colorScheme })
+        await expect.poll(() => page.locator('body').getAttribute('data-ds-dark-theme'))
+          .toBe(colorScheme === 'dark' ? '' : null)
+        expect(await mark.count()).toBe(0)
+        expect(await initials()).toEqual(highlighted)
+        const sloganBox = (await slogan.boundingBox())!
+        const badgeBox = (await badge.boundingBox())!
+        const cardBox = (await page.locator('[data-composer-card]').boundingBox())!
+        expect(sloganBox.width).toBeLessThanOrEqual(cardBox.width)
+        expect(badgeBox.y).toBeGreaterThan(sloganBox.y + sloganBox.height)
+        expect(sloganBox.x + sloganBox.width / 2).toBeCloseTo(cardBox.x + cardBox.width / 2, 0)
+        expect(badgeBox.x + badgeBox.width / 2).toBeCloseTo(cardBox.x + cardBox.width / 2, 0)
+        expect(await slogan.evaluate(node => node.firstElementChild?.getBoundingClientRect().top
+          === node.lastElementChild?.getBoundingClientRect().top)).toBe(true)
+      }
+    } finally {
+      await page.close()
+    }
   })
 })

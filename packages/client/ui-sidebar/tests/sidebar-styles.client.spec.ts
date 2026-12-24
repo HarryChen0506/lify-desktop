@@ -204,8 +204,7 @@ describe('SidebarRoot.module.css', () => {
     expect(declarations('.brandName')?.get('height')).toBe('24px')
     expect(declarations('.brandName')?.get('line-height')).toBe('24px')
     expect(declarations('.brandName')?.get('font-size')).toBe('18px')
-    expect(declarations('.fallbackBrandName')?.get('font-size')).toBe('17px')
-    expect(declarations('.fallbackBrandName')?.get('white-space')).toBe('nowrap')
+    expect(declarations('.buildVersion')?.get('white-space')).toBe('nowrap')
   })
 
   it('lays panel trailing content out after the title like a Session row, reserving no room without content', () => {

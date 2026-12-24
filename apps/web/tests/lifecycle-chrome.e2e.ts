@@ -13,8 +13,9 @@
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import type { Browser, Page, WebSocketRoute } from 'playwright'
+import type { Browser, Locator, Page, WebSocketRoute } from 'playwright'
 import { chromium } from 'playwright'
+import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed, onTestFinished } from 'vitest'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import {
@@ -71,6 +72,48 @@ describe('web e2e: lifecycle & chrome (workspace flow / reload / dark mode)', ()
     await browser?.close()
     await scaffold?.close()
   })
+
+  it.skipIf(MODE === 'record')('shows the Lify sidebar mark in both color schemes', async () => {
+    const expandedMark = page.locator('[data-slot="sidebar.brand.mark"] img[src*="lify-brand-mark"]')
+    const wordmark = page.locator('[data-slot="sidebar.brand.name"] img')
+    const collapse = page.getByRole('button', { name: 'Collapse sidebar', exact: true })
+    const reopen = page.getByRole('button', { name: 'Open sidebar', exact: true })
+    const railMark = reopen.locator('img[src*="lify-brand-mark"]')
+    const original = await page.evaluate(() => ({
+      scheme: document.documentElement.style.colorScheme,
+      dark: document.body.hasAttribute('data-ds-dark-theme'),
+    }))
+    const hasInk = async (mark: Locator, [red, green, blue]: readonly number[]): Promise<boolean> => {
+      await mark.waitFor({ state: 'visible' })
+      await mark.evaluate(async (image: HTMLImageElement) => image.decode())
+      const { data, info } = await sharp(await mark.screenshot({ animations: 'disabled' })).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+      for (let offset = 0; offset < data.length; offset += info.channels) {
+        if (data[offset] === red && data[offset + 1] === green && data[offset + 2] === blue) return true
+      }
+      return false
+    }
+    try {
+      for (const [scheme, ink] of [['light', [15, 17, 21]], ['dark', [249, 250, 251]]] as const) {
+        await page.evaluate((value) => {
+          document.documentElement.style.colorScheme = value
+          document.body.toggleAttribute('data-ds-dark-theme', value === 'dark')
+        }, scheme)
+        await expect.poll(() => hasInk(expandedMark, ink)).toBe(true)
+        expect(await wordmark.count()).toBe(0)
+        await collapse.press('Enter')
+        await expect.poll(() => hasInk(railMark, ink)).toBe(true)
+        await reopen.hover()
+        expect(await railMark.isVisible()).toBe(true)
+        await reopen.press('Enter')
+      }
+    } finally {
+      if (await reopen.isVisible()) await reopen.press('Enter')
+      await page.evaluate(({ scheme, dark }) => {
+        document.documentElement.style.colorScheme = scheme
+        document.body.toggleAttribute('data-ds-dark-theme', dark)
+      }, original)
+    }
+  }, 60_000)
 
   it.skipIf(MODE === 'record')('opens the shared slash menu from plus with only Command candidates', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-command-menu-launcher'))
@@ -315,11 +358,11 @@ describe('web e2e: lifecycle & chrome (workspace flow / reload / dark mode)', ()
     }
     // The blank frame renders the hero, not the resident composer: the
     // headline plus the guidance placeholder are the empty state's anchors.
-    await expect.poll(() => page.getByText('Into the Unknown', { exact: false }).count(), { timeout: 15_000 }).toBe(1)
+    await expect.poll(() => page.getByText('Liferiver Intelligence For You', { exact: false }).count(), { timeout: 15_000 }).toBe(1)
     const input = page.locator('[data-composer-input]').first()
     await input.waitFor({ timeout: 10_000 })
     if (MODE !== 'record') {
-      await page.getByText('Into the Unknown', { exact: false }).hover()
+      await page.getByText('Liferiver Intelligence For You', { exact: false }).hover()
       await expect.poll(() => page.getByRole('tooltip').count()).toBe(0)
       // Golden of the hero's stable waiting state (captured before any send;
       // the conversation-region goldens belong to the other scenarios).

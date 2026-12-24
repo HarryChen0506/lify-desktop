@@ -27,6 +27,7 @@ const t: SidebarRootComponentProps['t'] = makeTranslate({ ...commonEn, ...en })
 afterEach(() => {
   cleanup()
   delete document.documentElement.dataset.platform
+  document.documentElement.removeAttribute('data-windows-titlebar')
   vi.unstubAllEnvs()
   vi.useRealTimers()
   Reflect.deleteProperty(navigator, 'clipboard')
@@ -271,7 +272,7 @@ describe('SidebarRoot shell', () => {
     expect(startSession).not.toHaveBeenCalled()
   })
 
-  it('renders generic brand fallbacks when no package fills the slots', () => {
+  it('renders Lify brand fallbacks when no package fills the slots', () => {
     vi.stubEnv('DSH_CLIENT_COMMIT_HASH', '0123456')
     vi.stubEnv('DSH_CLIENT_GIT_DIRTY', 'true')
     vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3-rc.4')
@@ -290,9 +291,9 @@ describe('SidebarRoot shell', () => {
         options?.fallback ?? null) as SidebarRootComponentProps['renderSlot']}
     />)
 
-    expect(screen.getByText('DSH Local Build')).toBeTruthy()
+    expect(document.querySelector('img[width="25"][height="14"]')).toBeNull()
     expect(screen.getByText('1.2.3-rc.4-0123456-dirty')).toBeTruthy()
-    expect(container.querySelector('svg')).not.toBeNull()
+    expect(container.querySelector('img[width="24"][height="24"]')).not.toBeNull()
   })
 
   it.each([
@@ -315,11 +316,11 @@ describe('SidebarRoot shell', () => {
         options?.fallback ?? null) as SidebarRootComponentProps['renderSlot']}
     />)
 
-    expect(screen.getByText('DSH Local Build')).toBeTruthy()
+    expect(document.querySelector('img[width="25"][height="14"]')).toBeNull()
     expect(screen.getByText(expected)).toBeTruthy()
   })
 
-  it.each([false, true])('copies the local-build version from the fallback mark and name (darwin=%s)', async (darwin) => {
+  it.each([false, true])('copies the local-build version from the mark and version label (darwin=%s)', async (darwin) => {
     if (darwin) document.documentElement.dataset.platform = 'darwin'
     vi.stubEnv('DSH_CLIENT_COMMIT_HASH', 'abcdef0')
     vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3')
@@ -346,11 +347,10 @@ describe('SidebarRoot shell', () => {
     vi.useFakeTimers()
 
     const copiedToasts = () => screen.queryAllByRole('alert').map(toast => toast.textContent)
-    await act(async () => { fireEvent.click(screen.getByText('DSH Local Build')) })
+    await act(async () => { fireEvent.click(screen.getByText('1.2.3-abcdef0')) })
     expect(writeText).toHaveBeenLastCalledWith('1.2.3-abcdef0')
     expect(copiedToasts()).toEqual(['Version copied'])
-    // The brand itself keeps its title and version.
-    expect(screen.getByText('DSH Local Build')).toBeTruthy()
+    expect(document.querySelector('img[width="25"][height="14"]')).toBeNull()
     expect(screen.getByText('1.2.3-abcdef0')).toBeTruthy()
     act(() => { vi.advanceTimersByTime(4000) })
     expect(copiedToasts()).toEqual([])
@@ -362,7 +362,7 @@ describe('SidebarRoot shell', () => {
     // The fallback mark copies too, and its click still reaches document.
     const documentClick = vi.fn()
     document.addEventListener('click', documentClick)
-    const mark = screen.getByText('DSH Local Build').closest('[aria-hidden]')!.querySelector('svg')!
+    const mark = document.querySelector('img[width="24"][height="24"]')!
     await act(async () => { fireEvent.click(mark) })
     document.removeEventListener('click', documentClick)
     expect(documentClick).toHaveBeenCalledOnce()
@@ -380,7 +380,9 @@ describe('SidebarRoot shell', () => {
     }
   })
 
-  it('retains the local-build fallback without complete build metadata', () => {
+  it.each([[undefined, undefined], ['official', '1.2.3']] as const)('shows only the Lify mark for profile %s without a local version label', (profile, version) => {
+    vi.stubEnv('DSH_CLIENT_BUILD_PROFILE', profile)
+    vi.stubEnv('DSH_CLIENT_VERSION', version)
     render(<SidebarRoot
       drawer={false} animating={false}
       collapsed={false} width={300}
@@ -396,7 +398,9 @@ describe('SidebarRoot shell', () => {
         options?.fallback ?? null) as SidebarRootComponentProps['renderSlot']}
     />)
 
-    expect(screen.getByText('DSH Local Build')).toBeTruthy()
+    expect(document.querySelector('img[width="24"][height="24"]')).not.toBeNull()
+    expect(document.querySelector('[data-copy-version]')).toBeNull()
+    expect(document.querySelector('img[width="25"][height="14"]')).toBeNull()
   })
 
   it('hands the region its wide flag and clamps expandSidebar to the collapsed state', () => {
@@ -528,11 +532,12 @@ it('wires the shell.leading controls to the shared sidebar actions', () => {
   expect(screen.queryByRole('button', { name: en['session.new.label'] })).toBeNull()
 })
 
-it.each([undefined, 'darwin', 'win32'] as const)('shows the collapsed-header New Session control only on Desktop (%s)', (platform) => {
+it.each([undefined, 'darwin', 'win32'] as const)('shows the macOS brand and Desktop New Session controls in the collapsed header (%s)', (platform) => {
   if (platform !== undefined) document.documentElement.dataset.platform = platform
   const props = makeHeaderProps()
   render(<HeaderLeadingControls {...props} />)
-  expect(screen.getByRole('button', { name: en['toggle.open'] })).toBeTruthy()
+  const opener = screen.getByRole('button', { name: en['toggle.open'] })
+  expect(opener.querySelector('img[width="24"][height="24"]') !== null).toBe(platform === 'darwin')
   expect(screen.queryByRole('button', { name: en['session.new.label'] }) !== null).toBe(platform !== undefined)
 })
 

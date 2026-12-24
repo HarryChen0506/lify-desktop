@@ -2,9 +2,11 @@
 
 DeepSeek Harness is an all-plugin Cordis agent harness. Read [docs/architecture.md](docs/architecture.md) before changing `packages/`; follow [docs/AGENTS.md](docs/AGENTS.md) for documentation.
 
-## Lify Desktop Git workflow
+## Lify Desktop project workflow
 
 Fast-forward `master` from `upstream/master` and publish to `origin/master`. Develop on `dev`. Merge `master` via sync branches from `dev`. Preserve upstream merge history and verify affected workflows before integration. Promote validated `dev` commits to `main`, the default branch for stable releases.
+
+Use [`lify-docs/`](lify-docs/) for Lify documentation. Use `docs/` for upstream documentation.
 
 ## Coding standards
 

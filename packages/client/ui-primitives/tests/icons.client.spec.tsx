@@ -354,14 +354,19 @@ describe('FishLogo', () => {
 })
 
 describe('BrandWordmark', () => {
-  it('can render the name artwork with or without its leading mark', () => {
+  it('can render the lockup or either part on its own', () => {
     const view = render(<primitives.BrandWordmark />)
-    const svg = view.container.querySelector('svg')!
-    expect(svg.getAttribute('width')).toBe('182')
-    expect(svg.getAttribute('viewBox')).toBe('0 0 182 24')
+    const image = view.container.querySelector('img')!
+    const lockup = image.src
+    expect(image.width).toBe(67)
 
     view.rerender(<primitives.BrandWordmark includeMark={false} />)
-    expect(svg.getAttribute('width')).toBe('156')
-    expect(svg.getAttribute('viewBox')).toBe('26 0 156 24')
+    const name = image.src
+    expect(name).not.toBe(lockup)
+    expect(image.width).toBe(43)
+
+    view.rerender(<primitives.BrandWordmark includeMark="mark-only" size={34} />)
+    expect([lockup, name]).not.toContain(image.src)
+    expect([image.width, image.height]).toEqual([34, 34])
   })
 })

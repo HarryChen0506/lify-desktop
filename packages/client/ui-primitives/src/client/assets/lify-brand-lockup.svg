@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="112" height="40" viewBox="0 0 112 40">
+<defs>
+    <linearGradient id="lify-ink" x1="70%" y1="6%" x2="22%" y2="100%">
+      <stop stop-color="#00c9b1"/>
+      <stop offset=".55" stop-color="#009ec7"/>
+      <stop offset="1" stop-color="#154fcb"/>
+    </linearGradient>
+  </defs><style>
+.dark { display: none }
+@media (prefers-color-scheme: dark) { .light { display: none } .dark { display: inline } }
+</style><g class="light"><rect width="40" height="40" rx="9" fill="#fff"/><rect x="0.5" y="0.5" width="39" height="39" rx="9" fill="none" stroke="#d7e1e7"/><svg x="0" y="0" width="40" height="40" viewBox="0 0 1024 1024"><svg width="1024" height="1024" viewBox="32 32 336 336">
+        <path fill="url(#lify-ink)" fill-rule="evenodd" d="M208 109C213 95 221 89 230 91c10 1 13 11 9 24-12 47-33 92-53 125 22 13 54 34 70 37 12 2 18-6 20-18l4-50c1-8 6-13 13-11 7 1 9 7 7 15l-8 50c-3 22-14 34-33 34-27 0-59-18-87-38-18 23-39 42-60 40-16-1-25-13-21-29 4-23 24-44 47-45 10 0 16 2 23 5 18-28 34-80 47-121ZM151 247c-7-5-15-7-22-2-10 6-19 23-15 32 3 7 11 2 18-5 7-7 13-16 19-25Z"/>
+        <circle cx="290" cy="161" r="16" fill="#00bfc1"/>
+      </svg></svg><g transform="translate(50 4)"><g fill="#0f1115"><path d="M0 2h4.5v22H16v4H0z M19 9h4.5v19H19z M19 2h4.5v4.5H19z M30 9V7c0-4.4 2.6-7 7-7 1.6 0 3 .3 4.2.9l-1 3.5c-.9-.4-1.8-.6-2.8-.6-1.9 0-2.9 1-2.9 3V9h5v3.6h-5V28H30V12.6h-3.5V9z M43 9h4.8l4.7 12.8L57.4 9H62l-8.2 20.2c-1.5 3.8-3.4 5.6-7 5.6-1.5 0-3-.4-4.2-1.1l1.3-3.5c.8.5 1.6.7 2.5.7 1.5 0 2.4-.7 3.3-2.9z"/></g></g></g><g class="dark"><rect width="40" height="40" rx="9" fill="#0a3547"/><svg x="0" y="0" width="40" height="40" viewBox="0 0 1024 1024"><svg width="1024" height="1024" viewBox="32 32 336 336">
+        <path fill="#fff" fill-rule="evenodd" d="M208 109C213 95 221 89 230 91c10 1 13 11 9 24-12 47-33 92-53 125 22 13 54 34 70 37 12 2 18-6 20-18l4-50c1-8 6-13 13-11 7 1 9 7 7 15l-8 50c-3 22-14 34-33 34-27 0-59-18-87-38-18 23-39 42-60 40-16-1-25-13-21-29 4-23 24-44 47-45 10 0 16 2 23 5 18-28 34-80 47-121ZM151 247c-7-5-15-7-22-2-10 6-19 23-15 32 3 7 11 2 18-5 7-7 13-16 19-25Z"/>
+        <circle cx="290" cy="161" r="16" fill="#25d6b4"/>
+      </svg></svg><g transform="translate(50 4)"><g fill="#f9fafb"><path d="M0 2h4.5v22H16v4H0z M19 9h4.5v19H19z M19 2h4.5v4.5H19z M30 9V7c0-4.4 2.6-7 7-7 1.6 0 3 .3 4.2.9l-1 3.5c-.9-.4-1.8-.6-2.8-.6-1.9 0-2.9 1-2.9 3V9h5v3.6h-5V28H30V12.6h-3.5V9z M43 9h4.8l4.7 12.8L57.4 9H62l-8.2 20.2c-1.5 3.8-3.4 5.6-7 5.6-1.5 0-3-.4-4.2-1.1l1.3-3.5c.8.5 1.6.7 2.5.7 1.5 0 2.4-.7 3.3-2.9z"/></g></g></g>
+</svg>

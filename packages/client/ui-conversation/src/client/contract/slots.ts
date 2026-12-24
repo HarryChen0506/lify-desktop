@@ -296,11 +296,11 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'conversation.hero.workspace': { kind: 'single'; scope: 'root'; owner: EmptyWorkspaceOwnerProps }
     /** Layers wrapping the Conversation scroll body; `hero` reports a blank, standalone home. */
     'conversation.hero.frame': { kind: 'hoc'; scope: 'root'; owner: HeroFrameOwnerProps }
-    /** Brand mark shown before the blank-session headline. */
+    /** Optional brand mark shown before the blank-session headline. */
     'conversation.hero.brand.mark': { kind: 'single'; scope: 'root'; owner: HeroBrandMarkOwnerProps }
     /**
-     * Layers wrapping the default headline text of the standalone blank home; a layer that omits `children`
-     * replaces that text, and the preview badge still follows it. An owner `headline` and embedded occurrences
+     * Layers wrapping the default slogan of the standalone blank home. A layer that omits `children` replaces
+     * the slogan and inherits the headline typography. The preview badge, owner headlines and embedded headlines
      * render outside this slot.
      */
     'conversation.hero.headline': { kind: 'hoc'; scope: 'root'; inline: true }

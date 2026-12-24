@@ -1,0 +1,36 @@
+# Lify Desktop 本地开发
+
+## 数据目录
+
+开发版统一使用 `~/.lify-desktop-dev/`。以下目录适用于项目的桌面启动命令，以及这些命令生成的 macOS 开发版应用。
+
+| 目录 | 用途 |
+| --- | --- |
+| `~/.lify-desktop-dev/harness-home/` | Harness Profile、模型和插件配置、凭据与会话。 |
+| `~/.lify-desktop-dev/agents-home/` | 开发版的用户级 Agent 指令和技能。 |
+| `~/.lify-desktop-dev/electron-user-data/` | Electron 浏览器数据和桌面设置。 |
+
+开发版的模型和插件覆盖配置位于 `harness-home/profiles/desktop/cordis.patch.yml`，桌面设置位于 `electron-user-data/desktop/settings.json`。这两条路径都以 `~/.lify-desktop-dev/` 为根。官方客户端的 Harness 数据目录默认是 `~/.dsh`。
+
+## 构建与启动
+
+从仓库根目录执行。Node.js 和 pnpm 版本要求见[上游开发指南](../docs/development.zh.md)。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm run build:artifacts
+pnpm run start:desktop
+```
+
+已有构建产物时，可以直接用 `pnpm run start:desktop` 重新打开窗口。修改代码后，用 `pnpm run dev:desktop` 重建并启动。启动日志中的 `DSH_HOME`、`DSH_AGENTS_HOME` 和 `userData` 用来核对实际路径。
+
+## 品牌资源
+
+[Logo 原稿](logo/)包含浅色、深色和小尺寸设计。[应用图标 SVG](../apps/desktop/resources/icon.svg)保存可编辑的连笔标记和蓝绿渐变。macOS 与 Web 安装图标使用浅底版，Windows、Linux 的应用图标和系统托盘使用深底版。欢迎页、主工作区侧栏、Windows 安装器和浏览器标签页各有浅色和深色版本。侧栏图标使用透明底、主题色笔画和青色圆点。展开时在侧栏显示，收起时在侧栏开关中显示。新会话欢迎区单独显示 Lify 标语。
+
+修改 SVG 后，从仓库根目录重新生成桌面和 Web 资源。macOS 上执行第一条命令同时生成开发版 Finder 和 Dock 使用的 ICNS。
+
+```sh
+pnpm --filter @deepseek-ai/dsh-desktop run render:brand
+pnpm --filter @deepseek-ai/dsh-web-frontend run render:app-icons
+```

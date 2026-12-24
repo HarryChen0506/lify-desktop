@@ -1,6 +1,6 @@
 /** Window-chrome controls for the fully hidden sidebar (frame shell.leading seat). */
 import {
-  IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, Tooltip,
+  BrandWordmark, IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, isDarwinDesktop, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: pulls the frame's shell.leading slot declaration.
@@ -40,7 +40,7 @@ export function HeaderLeadingControls({
           aria-keyshortcuts={shortcut?.aria}
           onClick={() => { toggleSidebar() }}
         >
-          <IconPanelLeftOutlineRegular size={16} />
+          {isDarwinDesktop() ? <BrandWordmark includeMark="mark-only" /> : <IconPanelLeftOutlineRegular size={16} />}
         </button>
       </Tooltip>
       {desktop && canStartSession && (
