@@ -38,7 +38,7 @@ Bash, formatters, code generators, and scripts can overwrite concurrent edits wi
 
 ## Writing code for run_code
 
-`run_code` takes two required arguments: `code`, the body of an async TypeScript function (erasable syntax only — no `enum` or namespaces; type annotations are advisory, the code runs type-stripped), and `description`, a short summary of what the program does. The declarations below are SDK bindings for this program. A declaration does not make its name a directly callable tool; only names supplied as separate tool schemas may be called directly. When no separate `bash` schema is supplied, invoke a declared `bash` binding inside `run_code`:
+`run_code` takes two required arguments: `code`, the program to execute, and `description`, a short summary of what the program does. The declarations below are SDK bindings for this program. A declaration does not make its name a directly callable tool; only names supplied as separate tool schemas may be called directly. When no separate `bash` schema is supplied, invoke a declared `bash` binding inside `run_code`:
 
 `run_code({ code: "inspect(await tools.bash({ description: 'Show current directory', command: 'pwd' }))", description: "Show current directory" })`
 
@@ -488,12 +488,14 @@ tools.schedule_create: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -520,12 +522,14 @@ tools.schedule_create: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -553,12 +557,14 @@ tools.schedule_create: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -585,12 +591,14 @@ tools.schedule_create: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -617,12 +625,14 @@ tools.schedule_create: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -648,12 +658,14 @@ tools.schedule_create: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -681,12 +693,14 @@ tools.schedule_create: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -742,12 +756,14 @@ tools.schedule_edit: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -774,12 +790,14 @@ tools.schedule_edit: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -807,12 +825,14 @@ tools.schedule_edit: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -839,12 +859,14 @@ tools.schedule_edit: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -871,12 +893,14 @@ tools.schedule_edit: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -902,12 +926,14 @@ tools.schedule_edit: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -935,12 +961,14 @@ tools.schedule_edit: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -996,12 +1024,14 @@ tools.schedule_list: (args: {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1028,12 +1058,14 @@ tools.schedule_list: (args: {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1061,12 +1093,14 @@ tools.schedule_list: (args: {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1093,12 +1127,14 @@ tools.schedule_list: (args: {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1125,12 +1161,14 @@ tools.schedule_list: (args: {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1156,12 +1194,14 @@ tools.schedule_list: (args: {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1189,12 +1229,14 @@ tools.schedule_list: (args: {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1241,12 +1283,14 @@ tools.schedule_view: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -1273,12 +1317,14 @@ tools.schedule_view: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -1306,12 +1352,14 @@ tools.schedule_view: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -1338,12 +1386,14 @@ tools.schedule_view: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -1370,12 +1420,14 @@ tools.schedule_view: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -1401,12 +1453,14 @@ tools.schedule_view: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -1434,12 +1488,14 @@ tools.schedule_view: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -1550,14 +1606,14 @@ tools.subagent: (args: {
 
 Available `run_code` tool `subagent_fork`:
 
-Delegate a task to a subagent that inherits this conversation: a child agent seeded with all completed turns so far (it does not see the current in-flight turn). Use this when the subtask builds on this conversation's context — a follow-up analysis, a review, a continuation — without consuming this conversation's context for the work itself. You receive its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.
+Delegate a task to a subagent that inherits this conversation through the last completed step, including earlier tool results in this turn. Use it for follow-up analysis, review, or other work that needs this context. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.
 ```ts
 tools.subagent_fork: (args: {
   /** A short (3-5 word) description of the delegated task, for display. Use the language of the user's current request. */
   description: string;
   /** Optional short name for the subagent, unique among the subagents you create: lower-case letters, digits, and hyphens, starting with a letter, at most 32 characters; lead is reserved for the root agent. Omitted names default to agent-1, agent-2, and so on. */
   name?: string;
-  /** The task for the subagent. It already sees this conversation's completed turns, so build on them freely and state only what is new. */
+  /** The task for the subagent. Include any new instructions or context from the current step that it needs. */
   prompt: string;
 }) => Promise<{
   kind: "activation";
