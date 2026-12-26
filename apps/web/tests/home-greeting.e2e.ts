@@ -91,7 +91,7 @@ describe('account greeting on the blank home of the default web profile', () => 
     await assertFixtureInventory(EXPECTED_DIR, ['headline.expected.md'])
   })
 
-  it('highlights the four brand initials and keeps the slogan on its own centered line at both sizes', async () => {
+  it('highlights the four brand initials and centers the slogan with its trailing preview badge', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: ZH_BROWSER_LOCALE, colorScheme: 'light' })
     try {
       await page.clock.setFixedTime(Date.parse('2026-12-10T08:30:05+08:00'))
@@ -120,10 +120,15 @@ describe('account greeting on the blank home of the default web profile', () => 
         const sloganBox = (await slogan.boundingBox())!
         const badgeBox = (await badge.boundingBox())!
         const cardBox = (await page.locator('[data-composer-card]').boundingBox())!
-        expect(sloganBox.width).toBeLessThanOrEqual(cardBox.width)
-        expect(badgeBox.y).toBeGreaterThan(sloganBox.y + sloganBox.height)
-        expect(sloganBox.x + sloganBox.width / 2).toBeCloseTo(cardBox.x + cardBox.width / 2, 0)
-        expect(badgeBox.x + badgeBox.width / 2).toBeCloseTo(cardBox.x + cardBox.width / 2, 0)
+        const left = Math.min(sloganBox.x, badgeBox.x)
+        const right = Math.max(sloganBox.x + sloganBox.width, badgeBox.x + badgeBox.width)
+        expect(right - left).toBeLessThanOrEqual(cardBox.width)
+        expect((left + right) / 2).toBeCloseTo(cardBox.x + cardBox.width / 2, 0)
+        if (width === 1440) {
+          expect(badgeBox.x).toBeGreaterThan(sloganBox.x + sloganBox.width)
+          expect(badgeBox.y).toBeGreaterThanOrEqual(sloganBox.y)
+          expect(badgeBox.y + badgeBox.height).toBeLessThan(sloganBox.y + sloganBox.height)
+        }
         expect(await slogan.evaluate(node => node.firstElementChild?.getBoundingClientRect().top
           === node.lastElementChild?.getBoundingClientRect().top)).toBe(true)
       }
