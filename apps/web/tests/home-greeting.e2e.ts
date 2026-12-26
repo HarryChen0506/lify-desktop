@@ -102,7 +102,7 @@ describe('account greeting on the blank home of the default web profile', () => 
       await slogan.waitFor()
       await page.evaluate(async () => { await document.fonts.ready })
 
-      const initials = () => slogan.evaluate(node => {
+      const initials = () => slogan.evaluate((node) => {
         const textColor = getComputedStyle(node).color
         return Array.from(node.children, initial => ({
           text: initial.textContent,
