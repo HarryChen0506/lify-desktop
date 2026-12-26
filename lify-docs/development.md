@@ -24,6 +24,10 @@ pnpm run start:desktop
 
 已有构建产物时，可以直接用 `pnpm run start:desktop` 重新打开窗口。修改代码后，用 `pnpm run dev:desktop` 重建并启动。启动日志中的 `DSH_HOME`、`DSH_AGENTS_HOME` 和 `userData` 用来核对实际路径。
 
+## Pull request 检查
+
+Lify 仓库中的 [Linux CI](../.github/workflows/ci.yml)、[Windows CI](../.github/workflows/ci-windows.yml) 和 [插件兼容性检查](../.github/workflows/plugin-compat.yml) 使用 GitHub 托管的 `ubuntu-24.04` 和 `windows-2025` 运行原先需要专用 runner 的任务。Pull request 更新后，到 GitHub 的 **Checks** 查看构建、覆盖率、原生测试和插件兼容性结果。
+
 ## 品牌资源
 
 [Logo 原稿](logo/)包含浅色、深色和小尺寸设计。[应用图标 SVG](../apps/desktop/resources/icon.svg)保存可编辑的连笔标记和蓝绿渐变。macOS 与 Web 安装图标使用浅底版，Windows、Linux 的应用图标和系统托盘使用深底版。欢迎页、主工作区侧栏、Windows 安装器和浏览器标签页各有浅色和深色版本。侧栏图标使用透明底、主题色笔画和青色圆点。展开时在侧栏显示，收起时在侧栏开关中显示。新会话欢迎区单独显示 Lify 标语。

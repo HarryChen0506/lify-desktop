@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 function evaluateRunsOn(selector: unknown, context: Record<string, unknown>): unknown {
   if (typeof selector !== 'string') throw new TypeError('Runner selector must be a string')
-  return runInNewContext(selector.trim().slice(3, -2), context, { timeout: 1000 })
+  return runInNewContext(selector.trim().slice(3, -2), { github: {}, ...context }, { timeout: 1000 })
 }
 
 const root = resolve(import.meta.dirname, '..')
@@ -29,6 +29,32 @@ function expectCoverageShardTimingRestore(lanes: Record<string, unknown>[], pref
 }
 
 describe('CI workflow', () => {
+  it.each([
+    ['ci', 'ubuntu-24.04', [
+      'node-24', 'node-24-coverage', 'node-24-coverage-report', 'node-24-lint', 'node-24-build',
+      'node-24-typecheck-cross-check', 'node-24-consumers', 'node-24-web-snapshot',
+    ]],
+    ['ci-windows', 'windows-2025', [
+      'windows-publisher', 'windows-build', 'windows-coverage', 'windows-coverage-report', 'windows-native-tests',
+    ]],
+    ['plugin-compat', 'ubuntu-24.04', ['types', 'analyze']],
+  ] as const)('schedules Lify %s workers on %s', (workflowName, runner, jobs) => {
+    const workflow = loadWorkflow(`.github/workflows/${workflowName}.yml`)
+    for (const job of jobs) {
+      const selector = workflowJob(workflow, job)['runs-on']
+      for (const mode of ['', 'blacksmith', 'selfhosted']) {
+        expect(evaluateRunsOn(selector, {
+          github: {
+            repository: 'HarryChen0506/lify-desktop',
+            event: { pull_request: { user: { login: 'maintainer' } } },
+          },
+          vars: { DSH_CI_FAILOVER_LINUX: mode, DSH_CI_FAILOVER_WINDOWS: mode },
+          fromJSON: JSON.parse,
+        }), `${job}: ${mode || 'default'}`).toBe(runner)
+      }
+    }
+  })
+
   it('keeps at most twenty-one worker jobs active across PR workflows while Python runtime targets follow the SDK suite', () => {
     const ci = loadWorkflow('.github/workflows/ci.yml')
     const ciWindows = loadWorkflow('.github/workflows/ci-windows.yml')
