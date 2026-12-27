@@ -31,7 +31,7 @@ describe('PR preview workflow', () => {
     expect(preview['runs-on']).toContain('blacksmith-4vcpu-ubuntu-2404')
     expect(preview['runs-on']).toContain("'dsh-ubuntu-24-04-8core'")
     expect(preview['runs-on']).toContain('DSH_CI_FAILOVER_LINUX')
-    expect(workflow.on).toEqual({ pull_request: { types: ['opened', 'synchronize', 'reopened'] } })
+    expect(workflow.on).toEqual({ pull_request: { types: ['opened', 'synchronize', 'reopened'], 'branches-ignore': ['dev', 'main'] } })
     expect(workflow.permissions).toEqual({ contents: 'read', 'pull-requests': 'write' })
     expect(preview.steps.find(step => step.uses === 'actions/checkout@v7.0.1')?.with).toEqual({ 'persist-credentials': false, 'fetch-depth': 2 })
   })
@@ -127,4 +127,25 @@ describe('PR preview workflow', () => {
     expect(withSecrets).toEqual(['Upload to Cloudflare Pages', 'Verify the protected deployment serves the image', 'Comment the preview URL'])
   })
 
+})
+
+it('builds the Lify preview for its integration and release branches without private workflow dependencies', () => {
+  const fork = yaml.load(readFileSync(resolve(import.meta.dirname, '../.github/workflows/build-preview-lify.yml'), 'utf8')) as typeof workflow
+  expect(fork.on).toEqual({ pull_request: { types: ['opened', 'synchronize', 'reopened'], branches: ['dev', 'main'] } })
+  expect(fork.permissions).toEqual({ contents: 'read' })
+  expect(Object.keys(fork.jobs)).toEqual(['preview'])
+  const job = fork.jobs.preview
+  expect(job.if).toBe("github.repository == 'HarryChen0506/lify-desktop'")
+  expect(job['runs-on']).toBe('ubuntu-24.04')
+  expect(job.needs).toBeUndefined()
+  expect(job.steps.filter(step => step.run?.startsWith('pnpm'))).toMatchObject([
+    { run: 'pnpm install --frozen-lockfile' },
+    { run: 'pnpm run build' },
+    { run: 'pnpm --filter @deepseek-ai/dsh-web-frontend run build:preview' },
+    { run: preview.steps.find(step => step.name === 'Render the snapshot diff page')?.run },
+  ])
+  expect(job.steps.at(-1)).toMatchObject({
+    uses: 'actions/upload-artifact@v7.0.1',
+    with: { path: 'apps/web/dist/', 'if-no-files-found': 'error' },
+  })
 })

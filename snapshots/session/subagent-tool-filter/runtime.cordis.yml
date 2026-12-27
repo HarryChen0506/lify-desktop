@@ -1,0 +1,3 @@
+- insert:
+    - id: subagent-next-turn-notice
+      name: '../../../packages/test-support/session-snapshot/tests/fixtures/subagent-next-turn-notice.ts'

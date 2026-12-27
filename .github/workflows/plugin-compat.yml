@@ -27,14 +27,14 @@ jobs:
   types:
     # A skipped job shows its name as written, so the name holds no matrix expression.
     name: declarations
-    # Drafts and title or body edits analyze nothing.
+    # The Lify fork has no access to the upstream check action.
     if: >-
-      !github.event.pull_request.draft
+      github.repository != 'HarryChen0506/lify-desktop'
+      && !github.event.pull_request.draft
       && (github.event.action != 'edited' || github.event.changes.base.ref.from != null)
     # The repository typecheck is too slow for the 2-vCPU hosted runner.
     runs-on: >-
-      ${{ github.repository == 'HarryChen0506/lify-desktop' && 'ubuntu-24.04'
-          || vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-8vcpu-ubuntu-2404'
+      ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-8vcpu-ubuntu-2404'
           || 'dsh-ubuntu-24-04-16core' }}
     timeout-minutes: 30
     strategy:
@@ -55,8 +55,7 @@ jobs:
     if: ${{ !cancelled() && needs.types.result != 'skipped' }}
     # An analysis worker needs more heap than V8's default on the 8 GB hosted runner.
     runs-on: >-
-      ${{ github.repository == 'HarryChen0506/lify-desktop' && 'ubuntu-24.04'
-          || vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404'
+      ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404'
           || 'dsh-ubuntu-24-04-16core' }}
     timeout-minutes: 45
     steps:

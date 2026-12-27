@@ -30,6 +30,24 @@ function expectCoverageShardTimingRestore(lanes: Record<string, unknown>[], pref
 
 describe('CI workflow', () => {
   it.each([
+    ['issue-policy', 'policy'],
+    ['issue-lifecycle', 'lifecycle'],
+    ['review-workbench', 'select'],
+    ['plugin-compat', 'types'],
+  ])('skips %s on Lify while keeping the upstream job eligible', (workflowName, jobName) => {
+    const workflow = loadWorkflow(`.github/workflows/${workflowName}.yml`)
+    const condition = workflowJob(workflow, jobName).if
+    if (typeof condition !== 'string') throw new TypeError(`${jobName} must define a job condition`)
+    for (const [repository, eligible] of [
+      ['HarryChen0506/lify-desktop', false],
+      ['deepseek-harness/deepseek-harness', true],
+    ] as const) {
+      const github = { repository, event_name: 'pull_request', event: { action: 'opened', pull_request: { draft: false } } }
+      expect(runInNewContext(condition, { github, vars: {} }, { timeout: 1000 })).toBe(eligible)
+    }
+  })
+
+  it.each([
     ['ci', 'ubuntu-24.04', [
       'node-24', 'node-24-coverage', 'node-24-coverage-report', 'node-24-lint', 'node-24-build',
       'node-24-typecheck-cross-check', 'node-24-consumers', 'node-24-web-snapshot',
@@ -37,7 +55,6 @@ describe('CI workflow', () => {
     ['ci-windows', 'windows-2025', [
       'windows-publisher', 'windows-build', 'windows-coverage', 'windows-coverage-report', 'windows-native-tests',
     ]],
-    ['plugin-compat', 'ubuntu-24.04', ['types', 'analyze']],
   ] as const)('schedules Lify %s workers on %s', (workflowName, runner, jobs) => {
     const workflow = loadWorkflow(`.github/workflows/${workflowName}.yml`)
     for (const job of jobs) {
@@ -2556,7 +2573,7 @@ describe('Plugin compatibility workflows', () => {
     const types = workflowJob(analysis, 'types')
     expect(types).toMatchObject({
       'name': 'declarations',
-      'if': "!github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base.ref.from != null)",
+      'if': "github.repository != 'HarryChen0506/lify-desktop' && !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base.ref.from != null)",
       'timeout-minutes': 30,
       'strategy': { 'fail-fast': false, 'matrix': { side: ['before', 'after'] } },
     })
@@ -2694,7 +2711,7 @@ describe('Issue lifecycle workflow', () => {
     expect(preflightStep?.run).toContain('if [ -f .github/issue-management/selective-preflight.json ]; then')
     expect(preflightStep?.run).toContain('node .github/issue-management/policy.mjs pr-preflight')
     expect(preflightStep?.if).toBeUndefined()
-    expect(policyJob.if).toBeUndefined()
+    expect(policyJob.if).toBe("github.repository != 'HarryChen0506/lify-desktop'")
     expect(validateStep?.if).toBe("${{ steps.preflight.outputs.legacy-automated != 'true' }}")
 
     expect(tokenStep).toMatchObject({

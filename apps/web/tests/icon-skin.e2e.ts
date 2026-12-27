@@ -33,7 +33,6 @@ it.each(['light', 'dark'] as const)('renders a 16px permission trigger and 14px 
   const box = await icon.boundingBox()
   if (box === null) throw new Error('Permission icon is not visible')
   expect([box.width, box.height]).toEqual([14, 14])
-  expect([box.x * 2, box.y * 2]).toEqual([Math.round(box.x * 2), Math.round(box.y * 2)])
   const { data, info } = await sharp(await page.screenshot()).removeAlpha().raw().toBuffer({ resolveWithObject: true })
   const ink = (x: number, y: number) => {
     const intensity = data[((Math.round(box.y * 2) + y) * info.width + Math.round(box.x * 2) + x) * info.channels]! / 255

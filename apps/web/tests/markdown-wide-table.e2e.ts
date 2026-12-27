@@ -377,10 +377,14 @@ describe('web e2e: Markdown tables wrap before scrolling inside the message colu
     await touchPage.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await touchPage.mouse.wheel(5_000, 0)
     await expect.poll(() => wide.evaluate(element => element.scrollLeft)).toBeGreaterThan(0)
-    await expect.poll(() => wide.evaluate((element) => {
-      const last = element.querySelector('thead th:last-child')!
-      return last.getBoundingClientRect().right <= element.getBoundingClientRect().right + 1
-    })).toBe(true)
+    await expect.poll(async () => {
+      const reachedLastColumn = await wide.evaluate((element) => {
+        const last = element.querySelector('thead th:last-child')!
+        return last.getBoundingClientRect().right <= element.getBoundingClientRect().right + 1
+      })
+      if (!reachedLastColumn) await touchPage.mouse.wheel(5_000, 0)
+      return reachedLastColumn
+    }).toBe(true)
     expect(await touchPage.locator('[data-conversation-scroll]').evaluate(element => element.scrollLeft)).toBe(0)
     expect(await touchPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     expect(touchConsole.pageErrors).toEqual([])
