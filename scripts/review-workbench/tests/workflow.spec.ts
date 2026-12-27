@@ -43,8 +43,9 @@ test('PR updates include drafts and every target, while title and body edits and
       inputs: { pull_number: { description: 'Open PR number, including drafts', type: 'string', required: true } },
     },
   })
-  expect(select.if?.replace(/\s+/g, ' ')).toBe("github.event_name == 'workflow_dispatch' || (vars.REVIEW_WORKBENCH_MODE != 'off' && " +
-    "(github.event.action != 'edited' || github.event.changes.base.ref.from != null))")
+  expect(select.if?.replace(/\s+/g, ' ')).toBe("github.repository != 'HarryChen0506/lify-desktop' && " +
+    "(github.event_name == 'workflow_dispatch' || (vars.REVIEW_WORKBENCH_MODE != 'off' && " +
+    "(github.event.action != 'edited' || github.event.changes.base.ref.from != null)))")
   expect(workflow.env.PULL_NUMBER).toBe('${{ github.event.pull_request.number || inputs.pull_number }}')
   expect(workflow.env.EVENT_HEAD).toBe('${{ github.event.pull_request.head.sha }}')
   expect(workflow.env.EVENT_BASE).toBe('${{ github.event.pull_request.base.ref }}')

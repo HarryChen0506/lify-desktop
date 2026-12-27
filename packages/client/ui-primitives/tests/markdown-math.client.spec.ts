@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import type { Nodes } from 'mdast'
 import { describe, expect, it } from 'vitest'
 import type {} from '../src/client/markdown/math.ts'
@@ -475,14 +477,10 @@ describe('math among other Markdown', () => {
   })
 
   it('bounds parsing work for repeated unclosed openers', () => {
-    const openers = ['$x ', '$$x$$$ ', '$$$\n', '- $$\n  x\n\n', '> $$\n> x\n\n', 'text\n$$\nx\n\n', '\\(x ', '\\[\nx\n\n']
-    openers.push('- a\n$$\nx\n\n', '- a\n\\[\nx\n\\[\n')
-    openers.push('$\\frac{$ x ', '$$\\frac{$$ ', '$$\n\\frac{\n$$\n\n', '\\(\\frac{\\) ')
-    for (const opener of openers) {
-      const startedAt = performance.now()
-      expect(formulas(opener.repeat(6_400))).toEqual([])
-      expect(performance.now() - startedAt).toBeLessThan(3_000)
-    }
-    // The bound is per opener; coverage instrumentation takes the whole loop past the default test timeout.
-  }, 30_000)
+    // Measure the parser with the same Node runtime outside V8's coverage collection.
+    const env = { ...process.env }
+    delete env.NODE_V8_COVERAGE
+    const fixture = fileURLToPath(new URL('./fixtures/markdown-math-stress.ts', import.meta.url))
+    execFileSync(process.execPath, ['--import', 'tsx/esm', fixture], { env, timeout: 45_000 })
+  }, 50_000)
 })

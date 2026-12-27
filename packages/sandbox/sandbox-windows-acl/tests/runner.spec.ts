@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { resolvePwshPath } from '@deepseek-ai/dsh-pwsh-local'
 import { AclWriteGrant, tempWriteSid, workspaceWriteSid } from '../src/index.ts'
+import { setFixtureDirectoryDacl } from './fixtures/owned-directory-dacl.ts'
 
 const isWin32 = process.platform === 'win32'
 const runnerEntry = fileURLToPath(new URL('../src/runner.ts', import.meta.url))
@@ -535,12 +536,14 @@ describe.skipIf(!isWin32 || !pwshAvailable())('windows-acl runner', () => {
     const granted = join(scratchRoot, 'fullcontrol-root')
     const child = join(granted, 'child')
     mkdirSync(granted)
-    mkdirSync(child)
-    writeFileSync(join(granted, 'file.txt'), 'x')
-    writeFileSync(join(child, 'deep.txt'), 'x')
     const grant = AclWriteGrant.create(workspaceWriteSid(granted))
-    grant.add(granted, true)
     try {
+      // The descendants inherit their only allow ACE from this test directory.
+      setFixtureDirectoryDacl(granted, 'full-control')
+      mkdirSync(child)
+      writeFileSync(join(granted, 'file.txt'), 'x')
+      writeFileSync(join(child, 'deep.txt'), 'x')
+      grant.add(granted, true)
       const probe = `
 $ErrorActionPreference='SilentlyContinue'
 Add-Type -Namespace P -Name F -MemberDefinition @'
