@@ -221,15 +221,26 @@ it('keeps the audio already delivered when the reply breaks midway and reports t
 })
 
 it('gives up after the idle interval, before the first bytes and between chunks', async () => {
-  const mute = await serviceDouble(silent)
+  const received = Promise.withResolvers<undefined>()
+  const mute = await serviceDouble(() => { received.resolve(undefined) })
   const waiting = await host({ baseURL: mute.baseURL, stored: { [KEY]: 'sk-key' }, config: { idleTimeoutMs: 40 } })
-  expect(await rejection(waiting.spoken())).toMatchObject({ code: 'timeout', message: 'No audio arrived within 40 ms' })
-  await vi.waitFor(() => { expect(mute.requests[0]!.closed).toBe(true) })
   const slow = await serviceDouble(stalled(pcm(7, 8)))
   const stuck = await host({ baseURL: slow.baseURL, stored: { [KEY]: 'sk-key' }, config: { idleTimeoutMs: 40 } })
-  const stream = stuck.speak()
-  expect((await stream.next()).value).toEqual(pcm(7, 8))
-  expect(await rejection(stream.next())).toMatchObject({ code: 'timeout' })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const first = rejection(waiting.spoken())
+    await received.promise
+    await vi.advanceTimersByTimeAsync(40)
+    expect(await first).toMatchObject({ code: 'timeout', message: 'No audio arrived within 40 ms' })
+    const stream = stuck.speak()
+    expect((await stream.next()).value).toEqual(pcm(7, 8))
+    const next = rejection(stream.next())
+    await vi.advanceTimersByTimeAsync(40)
+    expect(await next).toMatchObject({ code: 'timeout' })
+  } finally {
+    vi.useRealTimers()
+  }
+  await vi.waitFor(() => { expect(mute.requests[0]?.closed).toBe(true) })
 })
 
 it('ends the request when the caller cancels, when the consumer stops early, and when the account signs out', async () => {

@@ -11,7 +11,7 @@ const css = registerHooks({
     return nextLoad(url, context)
   },
 })
-const { parseGfmWithMath } = await import('../../src/client/markdown/parse.ts').finally(() => css.deregister())
+const { parseGfmWithMath } = await import('../../src/client/markdown/parse.ts').finally(() => { css.deregister() })
 
 const openers = [
   '$x ', '$$x$$$ ', '$$$\n', '- $$\n  x\n\n', '> $$\n> x\n\n', 'text\n$$\nx\n\n', '\\(x ', '\\[\nx\n\n',
