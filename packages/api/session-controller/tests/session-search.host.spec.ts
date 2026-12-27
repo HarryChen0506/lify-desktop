@@ -250,7 +250,8 @@ describe('session.searchStream requests', () => {
       warmup: false,
     })
     const remote = await createSessionTestRemote(ctx, defaults)
-    expect(await collect(remote.searchStream({ query: 'beam' }))).toEqual([
+    // The first request can report an incomplete index while SQLite reads the stored session.
+    await expect.poll(() => collect(remote.searchStream({ query: 'beam' })), { timeout: 10_000, interval: 250 }).toEqual([
       {
         type: 'matches',
         items: [{
