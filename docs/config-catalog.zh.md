@@ -4745,7 +4745,7 @@ export interface Config {
    */
   buildSliceMs?: number
   /**
-   * Milliseconds a query waits for outstanding indexing before it answers from the
+   * Milliseconds a query waits for the index to open and advance before it answers from the
    * part already indexed and reports `complete: false`. Defaults to 250.
    */
   queryWaitMs?: number

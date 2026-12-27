@@ -7,7 +7,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import SqliteSessionSearch from '../src/index.ts'
-import { SESSION_SEARCH_SQLITE_APPLICATION_ID } from '../src/database.ts'
+import * as database from '../src/database.ts'
 import { PersistenceSource } from '../src/source-persistence.ts'
 import { event, holdEnsure, holdSlice, ids, jsonlStore, turns } from './fixtures.ts'
 
@@ -43,6 +43,37 @@ describe('derived transactions', () => {
 })
 
 describe('index lifecycle', () => {
+  it('returns indexing progress when the first search deadline expires before the index opens', async () => {
+    const s = await jsonlStore()
+    await s.store('a', turns(0, 'saffron'))
+    const search = await s.mount({ queryWaitMs: 250 })
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    const open = database.openSearchDatabase
+    const opening = vi.spyOn(database, 'openSearchDatabase').mockImplementationOnce(async (...args) => {
+      entered.resolve(undefined)
+      await release.promise
+      return open(...args)
+    })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const frames = search.stream({ query: 'saffron' })[Symbol.asyncIterator]()
+      const settled = vi.fn()
+      void frames.next().then(settled, settled)
+      await entered.promise
+      await vi.advanceTimersByTimeAsync(250)
+      expect(settled).toHaveBeenCalledWith({
+        done: false, value: { type: 'done', hasMore: false, complete: false, progress: { state: 'indexing' } },
+      })
+      await expect(frames.next()).resolves.toMatchObject({ done: true })
+    } finally {
+      release.resolve(undefined)
+      opening.mockRestore()
+      vi.useRealTimers()
+    }
+    await expect.poll(() => ids(search, { query: 'saffron' })).toEqual(['a'])
+  })
+
   it('rebuilds after option changes', async () => {
     const s = await jsonlStore()
     await s.store('a', turns(0, 'visible'))
@@ -251,14 +282,14 @@ describe('configuration and request validation', () => {
 
     const mixed = join(s.root, 'mixed.sqlite')
     const mine = new DatabaseSync(mixed)
-    mine.exec(`PRAGMA application_id = ${SESSION_SEARCH_SQLITE_APPLICATION_ID}`)
+    mine.exec(`PRAGMA application_id = ${database.SESSION_SEARCH_SQLITE_APPLICATION_ID}`)
     mine.exec('CREATE TABLE notes (x)')
     mine.close()
     await expect((await s.mount({ indexPath: mixed })).search({ query: 'x' })).rejects.toMatchObject({ code: 'SESSION_SEARCH_INDEX_FAILED' })
 
     const stale = join(s.root, 'stale.sqlite')
     const old = new DatabaseSync(stale)
-    old.exec(`PRAGMA application_id = ${SESSION_SEARCH_SQLITE_APPLICATION_ID}`)
+    old.exec(`PRAGMA application_id = ${database.SESSION_SEARCH_SQLITE_APPLICATION_ID}`)
     old.exec('PRAGMA user_version = 99')
     old.exec('CREATE TABLE search_meta (x)')
     old.close()

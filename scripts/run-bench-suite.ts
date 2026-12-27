@@ -6,9 +6,11 @@ import { runPnpmCommand } from './compile-referenced-projects.ts'
 /**
  * Cases whose wall-clock endpoints cannot absorb a sibling: they drive a
  * browser page, compare animation frames or paced streams, or spawn fresh
- * children and budget their startup. Corpus cases tolerate a sibling.
+ * children and budget their startup, or build a large index from cold disk reads.
  */
 export const SERIAL_BENCH_FILES = [
+  // Parallel projection-list and startup cases also seed large corpora on disk.
+  'benchmarks/session-corpus/session-corpus.bench.ts',
   'benchmarks/long-session-browser/long-session.bench.ts',
   'benchmarks/rightbar-drag-browser/rightbar-drag.bench.ts',
   'benchmarks/tool-history-browser/tool-history.bench.ts',
@@ -39,8 +41,7 @@ const PHASE_ATTEMPTS = 2
 /**
  * Run one phase of the suite.
  * @param root - Repository root containing the Vitest configuration.
- * @param phase - `first` runs the CPU cases two at a time; `last` runs the
- *   browser cases one at a time.
+ * @param phase - `first` runs the parallel cases two at a time; `last` runs the serial cases individually.
  * @param reportPhase - report ownership: by default `first` clears the report and
  *   `last` renders it; `all` lets a phase that runs alone on its runner do both.
  * @throws If the phase fails on both attempts.

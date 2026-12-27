@@ -101,7 +101,7 @@ export interface Config {
    */
   buildSliceMs?: number
   /**
-   * Milliseconds a query waits for outstanding indexing before it answers from the
+   * Milliseconds a query waits for the index to open and advance before it answers from the
    * part already indexed and reports `complete: false`. Defaults to 250.
    */
   queryWaitMs?: number
@@ -321,6 +321,12 @@ export class SqliteSessionSearch extends SessionSearchService {
     // A reopen between indexing and reading invalidates that slice's completeness.
     do {
       progress = await this.ready(signal, !options?.continuation)
+      if (progress === UNSETTLED && this.currentIndex() === undefined) {
+        assertNotAborted(signal)
+        this.assertOpen()
+        yield { type: 'done', hasMore: false, complete: false, progress: { state: 'indexing' } }
+        return
+      }
       index = await this.acquire()
     } while (progress.index !== undefined && progress.index !== index)
     const batches = index.searcher.sessions(spec, compiled, predicate, options?.preferContentExcerpt)
@@ -451,12 +457,18 @@ export class SqliteSessionSearch extends SessionSearchService {
     return work(await this.acquire())
   }
 
+  private currentIndex(): OpenIndex | undefined {
+    const index = this.index
+    if (index !== undefined && !index.stopped && index.current()) return index
+    return undefined
+  }
+
   /** Open the current index once, settling writes against a replaced source before reopening. */
   private async acquire(): Promise<OpenIndex> {
     for (;;) {
       this.assertOpen()
-      const index = this.index
-      if (index !== undefined && !index.stopped && index.current()) return index
+      const index = this.currentIndex()
+      if (index !== undefined) return index
       this.opening ??= this.replace().finally(() => { this.opening = undefined })
       await this.opening
     }

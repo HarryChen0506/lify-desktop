@@ -49,7 +49,7 @@ kind: "package-reference"
 | `activeSearchRefreshMs` | `5000` | 搜索活跃使用期间触发可中止后台对账的更短最短毫秒间隔（`0` 表示禁用） |
 | `buildSessions` | `2` | 每次更新分片读取的会话数，之后让出给查询与后台冷却 |
 | `buildSliceMs` | `50` | 每个分片的索引时间达到该毫秒数后停止，且至少索引一个事件；更长的会话在后续分片中继续 |
-| `queryWaitMs` | `250` | 查询等待索引的毫秒数，超过后就用已索引的部分作答 |
+| `queryWaitMs` | `250` | 跨会话查询等待索引打开和推进的毫秒数。到期时索引仍在打开，查询返回不完整的空结果。 |
 | `backgroundPauseMs` | `5` | 后台索引分片之间的最短暂停毫秒数 |
 | `warmupCooldownMultiplier` / `maxWarmupPauseMs` | `3` / `2000` | 预热分片休息倍率与上限毫秒数，用于限制后台 CPU 占空比 |
 | `warmupDelayMs` | `5000` | 启动后延迟多少毫秒再开始预热索引 |

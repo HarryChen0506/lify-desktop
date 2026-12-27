@@ -49,7 +49,7 @@ Without a persistence service, `capabilities().enabled` is `false` and queries f
 | `activeSearchRefreshMs` | `5000` | Shorter minimum milliseconds between stoppable background reconciliations while search is actively used (`0` disables) |
 | `buildSessions` | `2` | Sessions one build slice reads before yielding to queries and the background cooldown |
 | `buildSliceMs` | `50` | Milliseconds of indexing after which one build slice stops, after at least one event; a longer Session continues in the next slices |
-| `queryWaitMs` | `250` | Milliseconds a query waits for indexing before it answers from the part already indexed |
+| `queryWaitMs` | `250` | Milliseconds a cross-Session query waits for the index to open and advance. If it is still opening, the reply is incomplete and contains no hits. |
 | `backgroundPauseMs` | `5` | Minimum pause in milliseconds between background indexing slices |
 | `warmupCooldownMultiplier` / `maxWarmupPauseMs` | `3` / `2000` | Rest-to-work multiplier and upper bound on warmup slice pauses capping CPU duty cycle |
 | `warmupDelayMs` | `5000` | Milliseconds after startup before warmup indexing begins |
