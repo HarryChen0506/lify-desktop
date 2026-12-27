@@ -29,6 +29,22 @@ function expectCoverageShardTimingRestore(lanes: Record<string, unknown>[], pref
 }
 
 describe('CI workflow', () => {
+  it('uses standard macOS Sequoia runners for the Lify publisher and native checks', () => {
+    const lify = { github: { repository: 'HarryChen0506/lify-desktop' }, vars: {} }
+    const upstream = { github: { repository: 'deepseek-ai/deepseek-harness' }, vars: {} }
+    const publisher = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'publisher-isolated')['runs-on']
+    expect(evaluateRunsOn(publisher, { ...lify, matrix: { os: 'macos' } })).toBe('macos-15-intel')
+    expect(evaluateRunsOn(publisher, { ...upstream, matrix: { os: 'macos' } })).toBe('macos-latest')
+    expect(evaluateRunsOn(publisher, { ...lify, matrix: { os: 'linux' } })).toBe('ubuntu-latest')
+
+    const native = workflowJob(loadWorkflow('.github/workflows/node-addon-system.yml'), 'native')['runs-on']
+    const appleSilicon = { platform: 'darwin-arm64', runner: 'macos-latest' }
+    expect(evaluateRunsOn(native, { ...lify, matrix: appleSilicon })).toBe('macos-15')
+    expect(evaluateRunsOn(native, { ...upstream, matrix: appleSilicon })).toBe('macos-latest')
+    expect(evaluateRunsOn(native, { ...lify, matrix: { platform: 'darwin-x64', runner: 'macos-15-intel' } }))
+      .toBe('macos-15-intel')
+  })
+
   it.each([
     ['issue-policy', 'policy'],
     ['issue-lifecycle', 'lifecycle'],

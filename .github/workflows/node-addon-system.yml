@@ -64,7 +64,9 @@ jobs:
   native:
     name: ${{ matrix.platform }}
     needs: matrix
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ github.repository == 'HarryChen0506/lify-desktop' && matrix.platform == 'darwin-arm64' && 'macos-15'
+          || matrix.runner }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.matrix.outputs.ci) }}
