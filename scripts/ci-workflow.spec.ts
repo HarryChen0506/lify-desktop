@@ -45,6 +45,23 @@ describe('CI workflow', () => {
       .toBe('macos-15-intel')
   })
 
+  it('leaves a CPU free for subprocesses in Lify Windows coverage', () => {
+    const coverage = workflowJob(loadWorkflow('.github/workflows/ci-windows.yml'), 'windows-coverage')
+    if (!isRecord(coverage.env)) throw new TypeError('Windows coverage must define its worker budget in env')
+    const selector = coverage.env.DSH_COVERAGE_MAX_WORKERS
+    expect(evaluateRunsOn(selector, { github: { repository: 'HarryChen0506/lify-desktop' }, vars: {} })).toBe('3')
+    expect(evaluateRunsOn(selector, { github: { repository: 'deepseek-ai/deepseek-harness' }, vars: {} })).toBe('')
+
+    const selfHosted = {
+      github: { repository: 'HarryChen0506/lify-desktop', event: { pull_request: { user: { login: 'contributor' } } } },
+      vars: { DSH_CI_FAILOVER_WINDOWS: 'selfhosted' },
+    }
+    expect(evaluateRunsOn(coverage.env.DSH_COVERAGE_PARTITIONS, selfHosted)).toBe('')
+    const upstream = { ...selfHosted, github: { ...selfHosted.github, repository: 'deepseek-ai/deepseek-harness' } }
+    expect(evaluateRunsOn(selector, upstream)).toBe('6')
+    expect(evaluateRunsOn(coverage.env.DSH_COVERAGE_PARTITIONS, upstream)).toBe('4')
+  })
+
   it.each([
     ['issue-policy', 'policy'],
     ['issue-lifecycle', 'lifecycle'],
@@ -787,7 +804,6 @@ describe('CI workflow', () => {
     expect(windowsCoverage.strategy).toEqual({ 'fail-fast': false, matrix: { shard: [1, 2] } })
     expect(windowsCoverage.env).toMatchObject({
       DSH_COVERAGE_SHARD: '${{ matrix.shard }}/2',
-      DSH_COVERAGE_PARTITIONS: "${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '4' || '' }}",
     })
     const coverageSteps = windowsCoverage.steps as unknown[]
     const coverageCommands = coverageSteps.filter((step): step is Record<string, unknown> & { run: string } => (
