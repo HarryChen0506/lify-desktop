@@ -38,9 +38,11 @@ export function replaySurfaceEvents(
   log: SessionEvent[],
   surface: SurfaceManager,
 ): void {
-  for (const [index, event] of events.entries()) {
+  let index = 0
+  for (const event of events) {
     replaySurfaceEvent(event, index, surface)
     log.push(event)
+    index += 1
   }
 }
 
@@ -67,31 +69,36 @@ export function validateSessionLog(
   events?: readonly SessionEvent[],
   inheritedEventCount?: SessionLogOffset,
   eventState?: SessionSeedEventState,
-  projections: readonly SessionMessageProjection[] = [],
-): void {
-  checkSessionLogWithSurface(header.id, header, events, inheritedEventCount, eventState, projections)
-}
-
+  projections?: readonly SessionMessageProjection[],
+): void
 /**
- * Check the log against the requested identity, then replay its surface in event order.
- * @param id - requested Session identity that `header` must carry.
- * @param header - stored or borrowed header.
- * @param events - log events; omitted means no seed.
- * @param inheritedEventCount - exact fork cut, required for seeded headers.
+ * Validate a stored log against a requested Session identity and replay its surface.
+ * @param header - stored header for the requested Session.
+ * @param events - seed events; omitted means no seed.
+ * @param inheritedEventCount - exact fork-inherited prefix length; required for seeded headers.
  * @param eventState - aliasing state of adopted events; omitted for borrowed events.
  * @param projections - message interpreters for plugin-owned events.
- * @returns the validated log after its surface passes replay.
+ * @param requestedId - identity the stored header must carry.
+ * @returns the accepted log after structural validation and surface replay.
  */
-export function checkSessionLogWithSurface(
-  id: SessionId,
+export function validateSessionLog(
   header: SessionHeader,
   events: readonly SessionEvent[] | undefined,
   inheritedEventCount: SessionLogOffset | undefined,
   eventState: SessionSeedEventState | undefined,
+  projections: readonly SessionMessageProjection[] | undefined,
+  requestedId: SessionId,
+): CheckSessionLogResult
+export function validateSessionLog(
+  header: SessionHeader,
+  events?: readonly SessionEvent[],
+  inheritedEventCount?: SessionLogOffset,
+  eventState?: SessionSeedEventState,
   projections: readonly SessionMessageProjection[] = [],
-): CheckSessionLogResult {
-  const checked = checkSessionLog(id, header, events, inheritedEventCount, eventState ?? 'snapshot')
+  requestedId?: SessionId,
+): CheckSessionLogResult | void {
+  const checked = checkSessionLog(requestedId ?? header.id, header, events, inheritedEventCount, eventState ?? 'snapshot')
   const log: SessionEvent[] = []
   replaySurfaceEvents(checked.events, log, new SurfaceManager(log, SessionLogOffset(0), projections))
-  return checked
+  if (requestedId !== undefined) return checked
 }

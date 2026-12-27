@@ -4,7 +4,7 @@ import { isAbsolute } from 'node:path'
 import { SessionFormatError, SessionFormatUnsupportedMigrationError, isSessionFormatJsonObject, sessionFormatCount } from '@deepseek-ai/dsh-session-format'
 import type { SessionFormatArtifact, SessionFormatEvent, SessionFormatJsonObject, SessionFormatJsonValue } from '@deepseek-ai/dsh-session-format'
 import { assertV4DeveloperData } from './developer.ts'
-import { assertV4LifecycleRelationships } from './relationships.ts'
+import { assertV4LifecycleRelationships, isRetryEventType } from './relationships.ts'
 import { assertV4MessageSources } from './message-sources.ts'
 import { catalogFact } from './facts.ts'
 import { assertV4RetiredSyntax } from './retired-syntax.ts'
@@ -111,6 +111,7 @@ export function assertReleasedV4Relationships(artifact: SessionFormatArtifact, k
   const ids = new Set<string>()
   const names = new Set<string>()
   for (const event of artifact.events) {
+    if (isRetryEventType(event.type)) continue
     if (!knownEventTypes.has(event.type)) continue
     assertV4DeveloperData(event)
     assertV4MessageSources(event)

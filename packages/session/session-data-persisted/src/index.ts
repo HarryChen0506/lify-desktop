@@ -16,7 +16,7 @@ import type {
 import { SessionPersistenceNotFoundError } from '@deepseek-ai/dsh-session-persistence'
 import type { SessionAccess, SessionHandle, SessionHandleReadResult } from '@deepseek-ai/dsh-session-persistence'
 import type { CachedSnapshotOptions } from '@deepseek-ai/dsh-session-projection-cache'
-import { checkSessionLogWithSurface, validateSessionLog } from '@deepseek-ai/dsh-session-store'
+import { validateSessionLog } from '@deepseek-ai/dsh-session-store'
 import { ReadonlyPersistedSessionData, PersistedSessionData } from './data.ts'
 
 /**
@@ -111,9 +111,9 @@ export class PersistedSessionDataService extends SessionDataService {
     const events = [...stored, ...interruptedTurnClosers(stored)]
     let log: CheckSessionLogResult
     try {
-      log = checkSessionLogWithSurface(
-        id, structuredClone(handle.header), events, handle.inheritedEventCount, read.eventState,
-        this.ctx.get('sessions')?.messageProjections,
+      log = validateSessionLog(
+        structuredClone(handle.header), events, handle.inheritedEventCount, read.eventState,
+        this.ctx.get('sessions')?.messageProjections, id,
       )
     } catch (error: unknown) {
       throw new HarnessError(error instanceof Error ? error.message : 'unknown error', SESSION_DATA_CORRUPT, { cause: error })

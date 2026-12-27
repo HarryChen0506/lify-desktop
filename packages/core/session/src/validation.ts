@@ -401,9 +401,11 @@ export function acceptSeedEvents(
   mode: SessionSeedMode,
   log: SessionEvent[],
 ): void {
-  for (const [index, source] of seed.entries()) {
+  let index = 0
+  for (const source of seed) {
     const snapshot = validateSeedEvent(source, index, mode)
     log.push(mode === 'snapshot' ? deepFreeze(snapshot) : snapshot)
+    index += 1
   }
 }
 

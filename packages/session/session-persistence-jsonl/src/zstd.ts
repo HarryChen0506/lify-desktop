@@ -21,10 +21,10 @@ const CHECKSUM_OPTIONS: ZstdOptions = {
 const INCOMPLETE_FRAME_OPTIONS: ZstdOptions = {
   finishFlush: constants.ZSTD_e_flush,
 }
-const FRAME_GROUP_COMPRESSED_BYTES = 64 * 1024
+const FRAME_GROUP_COMPRESSED_BYTES = 128 * 1024
 const FRAME_GROUP_OPTIONS: ZstdOptions = {
   info: true,
-  chunkSize: 128 * 1024,
+  chunkSize: 256 * 1024,
   maxOutputLength: 4 * 1024 * 1024,
 }
 

@@ -506,7 +506,7 @@ export class SessionLogScanner {
     this.eventLine += 1
     let decoded: unknown
     try {
-      decoded = JSON.parse(line) as unknown
+      decoded = JSON.parse(line)
     } catch {
       const issue = new Error(`corrupt session log: unparsable committed event at line ${this.eventLine}`)
       if (this.recovery === 'strict') throw issue

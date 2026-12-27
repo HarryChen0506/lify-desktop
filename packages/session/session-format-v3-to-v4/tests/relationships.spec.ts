@@ -170,6 +170,15 @@ describe('mandatory V4 dependent event restoration', () => {
     expect(() => reopen(ctx, [...begin(), request(), retry(), retryStart(), retry({ retry: 2 }), retryStart({ retry: 2 }), row('step/end', step), retry({ retry: 3 }), row('turn/end', { turn: 1, reason: { kind: 'completed' } })])).not.toThrow()
   })
 
+  it('matches a late start to its own attempt once both attempts have been scheduled', () => {
+    const scheduled = [...begin(), request(), retry(), retry({ retry: 2 })]
+    expect(() => reopen(ctx, [...scheduled, retryStart({ retry: 2 }), retryStart()])).not.toThrow()
+    for (const attempt of [0, 3]) {
+      expect(() => reopen(ctx, [...scheduled, retryStart({ retry: attempt })]))
+        .toThrow('llm/retry-started pairs no prior scheduled attempt')
+    }
+  })
+
   it('continues a retry chain only at its own turn, step, provider and policy', () => {
     const other = row('request/header', { reason: 'initial', header: { config: { provider: 'other', model: 'mock' } } })
     const interleaved = [...begin(), request(), retry(), other, retry({ provider: 'other', retryId: 'other' }), request()]

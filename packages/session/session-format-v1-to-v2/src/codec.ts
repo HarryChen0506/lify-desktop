@@ -131,11 +131,11 @@ function createDecoder(
 
 function decodeEvent(value: unknown, rowIndex: number): SessionFormatEvent {
   const record = jsonRecord(value as SessionFormatJsonValue, `released v2 row ${rowIndex}`)
-  const missing = EVENT_REQUIRED.find(key => !Object.hasOwn(record, key))
-  if (missing !== undefined) throw new SessionFormatError(`released v2 row ${rowIndex} lacks required field ${missing}`)
-  const unexpected = Object.keys(record).find(key => !EVENT_KEYS.has(key))
-  if (unexpected !== undefined) {
-    throw new SessionFormatError(`released v2 row ${rowIndex} has unexpected field ${unexpected}`)
+  for (const key of EVENT_REQUIRED) {
+    if (!Object.hasOwn(record, key)) throw new SessionFormatError(`released v2 row ${rowIndex} lacks required field ${key}`)
+  }
+  for (const key of Object.keys(record)) {
+    if (!EVENT_KEYS.has(key)) throw new SessionFormatError(`released v2 row ${rowIndex} has unexpected field ${key}`)
   }
   if (typeof record['type'] !== 'string') {
     throw new SessionFormatError(`released v2 row ${rowIndex} type must be a string`)

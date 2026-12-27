@@ -9,9 +9,18 @@ const STEP_EVENT_TYPES = new Set(['system/message', 'developer/message', 'assist
 const RELATIONSHIP_TYPES = new Set([
   ...SURFACE_TYPES, ...STEP_EVENT_TYPES, 'turn/start', 'turn/end', 'step/start', 'step/end',
   'tool/call', 'request/header', 'request/context', 'tool/ptc-dispatch-start', 'tool/ptc-dispatch',
-  'llm/retry', 'llm/retry-started', 'session/title', 'session/title-llm-request', 'command/run',
+  'session/title', 'session/title-llm-request', 'command/run',
   'command/done', 'compaction/start', 'compaction/summary', 'compaction/end', 'compaction/prune', 'session/end-seed',
 ])
+
+/**
+ * Identify records whose V4-specific validation concerns retry lifecycle relationships.
+ * @param type - physical row tag or logical Session event type.
+ * @returns whether the row schedules or starts a retry attempt.
+ */
+export function isRetryEventType(type: unknown): type is 'llm/retry' | 'llm/retry-started' {
+  return type === 'llm/retry' || type === 'llm/retry-started'
+}
 
 function record(value: SessionFormatJsonValue | undefined, subject: string): SessionFormatJsonObject {
   if (!isSessionFormatJsonObject(value)) throw new SessionFormatError(`${subject} requires an object`)
@@ -48,12 +57,11 @@ interface Compaction {
   summarized: boolean
 }
 
-interface ScheduledRetry {
+interface RetryChain {
   readonly retryId: string
-  readonly retry: number
   readonly turn: SessionFormatJsonValue | undefined
   readonly step: SessionFormatJsonValue | undefined
-  started: boolean
+  readonly started: boolean[]
 }
 
 /** One native artifact's lifecycle state; no state survives between reads. */
@@ -68,20 +76,22 @@ class Relationships {
   compaction: Compaction | undefined
   readonly tools = new Map<string, ToolState>()
   readonly dispatches = new Map<string, { data: SessionFormatJsonObject; settled: boolean }>()
-  /** Latest scheduled attempt by provider, then policyKey; Map keys compare these JSON values as `===` does. */
-  readonly retryChains = new Map<SessionFormatJsonValue | undefined, Map<SessionFormatJsonValue | undefined, ScheduledRetry>>()
-  /** Scheduled attempts in sequence for each globally unique retry id. */
-  readonly scheduledRetries = new Map<string, ScheduledRetry[]>()
+  /** Latest chain by provider, then policyKey; Map keys compare these JSON values as `===` does. */
+  readonly retryChains = new Map<SessionFormatJsonValue | undefined, Map<SessionFormatJsonValue | undefined, RetryChain>>()
+  /** Every chain by its globally unique retry id. */
+  readonly retriesById = new Map<string, RetryChain>()
   readonly commands = new Set<string>()
   readonly orphanCompactions = new Set<number>()
 
   constructor(readonly artifact: SessionFormatArtifact, readonly knownEventTypes: ReadonlySet<string>) {
     let start: number | undefined
     for (const event of artifact.events) {
-      if (!knownEventTypes.has(event.type)) continue
-      if (event.type === 'compaction/start') start = event.seq
-      if (event.type === 'compaction/end') start = undefined
-      if (event.type === 'session/end-seed') {
+      const type = event.type
+      if (type !== 'compaction/start' && type !== 'compaction/end' && type !== 'session/end-seed') continue
+      if (!knownEventTypes.has(type)) continue
+      if (type === 'compaction/start') start = event.seq
+      if (type === 'compaction/end') start = undefined
+      if (type === 'session/end-seed') {
         if (start !== undefined) this.orphanCompactions.add(start)
         start = undefined
       }
@@ -212,13 +222,14 @@ class Relationships {
   retry(event: SessionFormatEvent, data: SessionFormatJsonObject): void {
     const id = text(data['retryId'], 'retryId')
     const attempt = sessionFormatCount(data['retry'], 'retry')
-    const attempts = this.scheduledRetries.get(id)
+    const chain = this.retriesById.get(id)
     if (event.type === 'llm/retry-started') {
-      const scheduled = attempts?.[attempt - 1]
-      if (scheduled === undefined) throw new SessionFormatError('llm/retry-started pairs no prior scheduled attempt')
-      if (scheduled.turn !== data['turn'] || scheduled.step !== data['step']) throw new SessionFormatError('llm/retry-started changes scheduled coordinates')
-      if (scheduled.started) throw new SessionFormatError('llm/retry-started repeats one scheduled attempt')
-      scheduled.started = true
+      if (chain === undefined || attempt === 0 || attempt > chain.started.length) {
+        throw new SessionFormatError('llm/retry-started pairs no prior scheduled attempt')
+      }
+      if (chain.turn !== data['turn'] || chain.step !== data['step']) throw new SessionFormatError('llm/retry-started changes scheduled coordinates')
+      if (chain.started[attempt - 1]) throw new SessionFormatError('llm/retry-started repeats one scheduled attempt')
+      chain.started[attempt - 1] = true
       return
     }
     if (this.turn === null || data['turn'] !== this.turn || data['step'] !== (this.step ?? this.nextStep - 1)) {
@@ -233,14 +244,17 @@ class Relationships {
     // Retry coordinates never move backward, so a chain whose latest attempt has other coordinates cannot continue.
     const latest = chains.get(data['policyKey'])
     const prior = latest !== undefined && latest.turn === data['turn'] && latest.step === data['step'] ? latest : undefined
-    if (attempt !== (prior === undefined ? 1 : prior.retry + 1)) throw new SessionFormatError('llm/retry skips its policy attempt sequence')
-    if (prior === undefined ? attempts !== undefined : prior.retryId !== id) {
+    if (attempt !== (prior?.started.length ?? 0) + 1) throw new SessionFormatError('llm/retry skips its policy attempt sequence')
+    if (prior === undefined ? chain !== undefined : prior.retryId !== id) {
       throw new SessionFormatError('llm/retry must keep one retryId per policy chain')
     }
-    const scheduled = { retryId: id, retry: attempt, turn: data['turn'], step: data['step'], started: false }
+    if (prior !== undefined) {
+      prior.started.push(false)
+      return
+    }
+    const scheduled = { retryId: id, turn: data['turn'], step: data['step'], started: [false] }
     chains.set(data['policyKey'], scheduled)
-    if (attempts === undefined) this.scheduledRetries.set(id, [scheduled])
-    else attempts.push(scheduled)
+    this.retriesById.set(id, scheduled)
   }
 
   compact(event: SessionFormatEvent, data: SessionFormatJsonObject): void {
@@ -284,7 +298,12 @@ class Relationships {
   }
 
   accept(event: SessionFormatEvent): void {
-    if (!this.knownEventTypes.has(event.type) || !RELATIONSHIP_TYPES.has(event.type)) return
+    if (!this.knownEventTypes.has(event.type)) return
+    if (isRetryEventType(event.type)) {
+      this.retry(event, record(event.data, event.type))
+      return
+    }
+    if (!RELATIONSHIP_TYPES.has(event.type)) return
     const data = record(event.data, event.type)
     if (STEP_EVENT_TYPES.has(event.type)) this.requireStep(event, data)
     if (event.type.startsWith('turn/') && this.compaction !== undefined && !this.orphanCompactions.has(this.compaction.seq)) {
@@ -322,7 +341,6 @@ class Relationships {
         break
       case 'request/context': this.requireTurn(event.type); break
       case 'tool/ptc-dispatch-start': case 'tool/ptc-dispatch': this.dispatch(event, data); break
-      case 'llm/retry': case 'llm/retry-started': this.retry(event, data); break
       case 'session/title': case 'session/title-llm-request': titleSources(this.artifact.events, event, data, this.knownEventTypes); break
       case 'command/run': {
         const id = text(data['commandId'], 'commandId')
