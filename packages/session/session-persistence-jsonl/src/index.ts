@@ -49,7 +49,7 @@ import {
   type JsonlCompression,
 } from './format.ts'
 import {
-  compressZstdFrame, createZstdFrameDecoder, decompressZstdPrefix, scanZstdFrames,
+  compressZstdFrame, createZstdFrameDecoder, decodeZstdFrameGroups, decompressZstdPrefix, scanZstdFrames,
 } from './zstd.ts'
 import { DURABLE_MKDIR_STAGING_PREFIX, ensureDurableDirectoryWin32, publishNewFileWin32 } from './win32.ts'
 import { verifyCurrentGenerationInWorker } from './migration-verifier.ts'
@@ -92,6 +92,8 @@ const DEFAULT_COMPRESSION: JsonlCompression = 'zstd'
  * remains an indivisible synchronous decode.
  */
 const ZSTD_DECODE_YIELD_INTERVAL_MS = 500
+/** Use job batching for logs dominated by per-frame overhead. */
+const ZSTD_BATCH_MIN_FRAMES = 128
 
 /** Assert that the independently decodable first frame contains only the header record. */
 function assertZstdHeaderFrame(plaintext: Buffer): void {
@@ -1250,10 +1252,16 @@ export class JsonlSessionPersistence extends SessionPersistence {
     signal?.throwIfAborted()
     if (frames.length === 0) throw new Error('empty or header-less Zstandard session log')
 
-    const decoder = createZstdFrameDecoder()
+    const useFrameGroups = frames.length >= ZSTD_BATCH_MIN_FRAMES
+    let decoder = createZstdFrameDecoder()
     let yieldDeadline = performance.now() + ZSTD_DECODE_YIELD_INTERVAL_MS
+    const yieldBetweenFrames = async () => {
+      await scheduler.yield()
+      signal?.throwIfAborted()
+      yieldDeadline = performance.now() + ZSTD_DECODE_YIELD_INTERVAL_MS
+    }
     try {
-      const decodedFrames = decoder.decode(buffer, frames)
+      let decodedFrames = decoder.decode(buffer, useFrameGroups ? frames.slice(0, 1) : frames)
       signal?.throwIfAborted()
       const headerFrame = decodedFrames.next()
       signal?.throwIfAborted()
@@ -1263,14 +1271,24 @@ export class JsonlSessionPersistence extends SessionPersistence {
       const scanner = new SessionLogScanner(headerFrame.value)
 
       let remainingFrames = frames.length - 1
+      if (useFrameGroups) {
+        decoder.close()
+        const nextFrame = await decodeZstdFrameGroups(buffer, frames, (plaintext) => {
+          scanner.write(plaintext)
+          if (performance.now() >= yieldDeadline) return yieldBetweenFrames()
+        }, signal)
+        remainingFrames = frames.length - nextFrame
+        if (remainingFrames > 0) {
+          decoder = createZstdFrameDecoder()
+          decodedFrames = decoder.decode(buffer, frames.slice(nextFrame))
+        }
+      }
       for (const plaintext of decodedFrames) {
         signal?.throwIfAborted()
         scanner.write(plaintext)
         remainingFrames -= 1
         if (remainingFrames > 0 && performance.now() >= yieldDeadline) {
-          await scheduler.yield()
-          signal?.throwIfAborted()
-          yieldDeadline = performance.now() + ZSTD_DECODE_YIELD_INTERVAL_MS
+          await yieldBetweenFrames()
         }
       }
       signal?.throwIfAborted()

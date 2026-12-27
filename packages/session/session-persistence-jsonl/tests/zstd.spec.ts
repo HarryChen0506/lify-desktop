@@ -5,6 +5,7 @@ import type { FileHandle } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
+import { scheduler } from 'node:timers/promises'
 import { SessionSeq, type SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
@@ -564,6 +565,39 @@ describe('JsonlSessionPersistence: default Zstandard encoding', () => {
     const prefix = await reader.readZstdPrefix(stream)
 
     expect(prefix.events).toEqual(events)
+  })
+
+  it('reads a long sequence of frames in order and reports the offset of a damaged frame', async () => {
+    const root = await freshRoot()
+    const ctx = await mount(root)
+    const header = meta('grouped-zstd-frames')
+    const noise = deterministicNoise(1024)
+    const events = Array.from({ length: 140 }, (_, seq) => ({
+      type: 'plugin:test/opaque', seq, time: seq, ignorable: true, data: { text: `帧 ${seq} ${noise}` },
+    }))
+    const headerFrame = await compressZstdFrame(`${JSON.stringify(toHeaderLine(header))}\n`)
+    const eventFrames = await Promise.all(events.map(event => compressZstdFrame(`${JSON.stringify(event)}\n`)))
+    const stream = Buffer.concat([headerFrame, ...eventFrames])
+    const reader = ctx.sessionPersistence as unknown as ZstdReaderInternals
+    const prefix = await reader.readZstdPrefix(stream)
+    expect(prefix.events).toEqual(events)
+
+    const largeEvent = { ...events[100], data: { text: deterministicNoise(300_000) } }
+    const largeFrame = await compressZstdFrame(`${JSON.stringify(largeEvent)}\n`)
+    const largeStream = Buffer.concat([headerFrame, ...eventFrames.slice(0, 100), largeFrame, ...eventFrames.slice(101)])
+    const largePrefix = await reader.readZstdPrefix(largeStream)
+    expect(largePrefix.events).toEqual([...events.slice(0, 100), largeEvent, ...events.slice(101)])
+
+    const damaged = scanZstdFrames(stream).frames[100]!
+    stream[damaged.end - 1] = stream[damaged.end - 1]! ^ 0xFF
+    await expect(reader.readZstdPrefix(stream)).rejects.toThrow(`frame at byte ${damaged.start} failed validation`)
+
+    const controller = new AbortController()
+    const reason = new Error('cancel during grouped frame scan')
+    vi.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValue(501)
+    const yieldFrame = vi.spyOn(scheduler, 'yield').mockImplementation(async () => { controller.abort(reason) })
+    await expect(reader.readZstdPrefix(largeStream, controller.signal)).rejects.toBe(reason)
+    expect(yieldFrame).toHaveBeenCalledOnce()
   })
 
   it.each(['none', 'zstd'] as const)(

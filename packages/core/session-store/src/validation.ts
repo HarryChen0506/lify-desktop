@@ -4,7 +4,7 @@
  */
 
 import { checkSessionLog, SessionLogOffset } from '@deepseek-ai/dsh-session'
-import type { SessionEvent, SessionHeader, SessionMessageProjection, SessionSeedEventState, SurfaceTransitionValidator } from '@deepseek-ai/dsh-session'
+import type { CheckSessionLogResult, SessionEvent, SessionHeader, SessionId, SessionMessageProjection, SessionSeedEventState, SurfaceTransitionValidator } from '@deepseek-ai/dsh-session'
 import { SurfaceManager } from './surface.ts'
 
 /**
@@ -69,7 +69,29 @@ export function validateSessionLog(
   eventState?: SessionSeedEventState,
   projections: readonly SessionMessageProjection[] = [],
 ): void {
-  const checked = checkSessionLog(header.id, header, events, inheritedEventCount, eventState ?? 'snapshot')
+  checkSessionLogWithSurface(header.id, header, events, inheritedEventCount, eventState, projections)
+}
+
+/**
+ * Check the log against the requested identity, then replay its surface in event order.
+ * @param id - requested Session identity that `header` must carry.
+ * @param header - stored or borrowed header.
+ * @param events - log events; omitted means no seed.
+ * @param inheritedEventCount - exact fork cut, required for seeded headers.
+ * @param eventState - aliasing state of adopted events; omitted for borrowed events.
+ * @param projections - message interpreters for plugin-owned events.
+ * @returns the validated log after its surface passes replay.
+ */
+export function checkSessionLogWithSurface(
+  id: SessionId,
+  header: SessionHeader,
+  events: readonly SessionEvent[] | undefined,
+  inheritedEventCount: SessionLogOffset | undefined,
+  eventState: SessionSeedEventState | undefined,
+  projections: readonly SessionMessageProjection[] = [],
+): CheckSessionLogResult {
+  const checked = checkSessionLog(id, header, events, inheritedEventCount, eventState ?? 'snapshot')
   const log: SessionEvent[] = []
   replaySurfaceEvents(checked.events, log, new SurfaceManager(log, SessionLogOffset(0), projections))
+  return checked
 }

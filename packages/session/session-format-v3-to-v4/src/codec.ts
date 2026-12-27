@@ -51,10 +51,7 @@ export const releasedV4SessionFormatCodec = Object.freeze({
       header: { ...decoder.header, ...side, version: 4 },
       decodeRow(row, context) {
         assertV4RowAdmission(row)
-        decoder.decodeRow(row, {
-          emitRun: context.emitRun.bind(context),
-          emitEvent: context.emitEvent.bind(context),
-        })
+        decoder.decodeRow(row, context)
       },
     }
   },

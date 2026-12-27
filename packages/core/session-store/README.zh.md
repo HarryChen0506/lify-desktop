@@ -111,7 +111,7 @@ export function detached(data: SessionData): SessionInterface {
 
 ### 校验日志
 
-`validateSessionLog(header, events?, inheritedEventCount?, eventState?, projections?)` 在不构造 Session 的前提下，以与构造相同的两阶段顺序和相同错误运行全部检查。无 `eventState` 时，它检查在验证前复制的借入 seed；指定 `detached` 或 `shared-frozen` 时，它就地校验并深度冻结接纳的头部，事件不再复制。Session 身份取自 `header.id`，且不会追加内存继承标记。`dsh-session` 的 `checkSessionLog` 运行头部、事件信封、序号与继承切点检查；surface 重放在构造 Session 或 `validateSessionLog` 时独立执行，因此含多处无效点的日志可能报告与逐事件交错检查不同的首个错误。
+`validateSessionLog(header, events?, inheritedEventCount?, eventState?, projections?)` 在不构造 Session 的前提下，以与构造相同的两阶段顺序和相同错误运行全部检查。无 `eventState` 时，它检查在验证前复制的借入 seed；指定 `detached` 或 `shared-frozen` 时，它就地校验并深度冻结接纳的头部，事件不再复制。Session 身份取自 `header.id`，且不会追加内存继承标记。如需校验指定的 Session 身份，并在 surface 重放后保留校验结果，可调用 `checkSessionLogWithSurface(id, header, events, inheritedEventCount, eventState, projections?)`。`dsh-session` 的 `checkSessionLog` 运行头部、事件信封、序号与继承切点检查；surface 重放在构造 Session 或 `validateSessionLog` 时独立执行，因此含多处无效点的日志可能报告与逐事件交错检查不同的首个错误。
 
 <a id="append-and-derive"></a>
 

@@ -21,7 +21,7 @@ import type {
   SessionLogOffset as SessionLogOffsetType,
   SessionOrigin,
 } from '@deepseek-ai/dsh-session'
-import { parseSessionFormatLogFilename, sessionFormatLogFilename, SessionFormatUnsupportedMigrationError } from '@deepseek-ai/dsh-session-format'
+import { isSessionFormatJsonObject, parseSessionFormatLogFilename, sessionFormatLogFilename, SessionFormatUnsupportedMigrationError } from '@deepseek-ai/dsh-session-format'
 import type { SessionFormatEvent } from '@deepseek-ai/dsh-session-format'
 import type { SessionFormatRecovery, SessionFormatRestore } from '@deepseek-ai/dsh-session-format'
 import { sessionFormatCatalog } from '@deepseek-ai/dsh-session-format-catalog'
@@ -382,9 +382,9 @@ function parseHeaderRecord(record: Buffer): { readonly meta: SessionHeader; read
 
 /**
  * Incrementally scan complete JSONL event records after an independently
- * supplied header record. Newline search and byte offsets stay on raw buffers;
- * only complete records are decoded to UTF-8. A fragment crossing writes is
- * copied because a decoder may reuse its output buffer after `write()` returns.
+ * supplied header record. Complete chunks can share one UTF-8 conversion.
+ * Truncation offsets and cross-chunk fragments use the original bytes. A
+ * retained fragment is copied before the decoder can reuse its output buffer.
  */
 export class SessionLogScanner {
   private readonly meta: SessionHeader
@@ -421,6 +421,10 @@ export class SessionLogScanner {
     if (this.finished) throw new Error('cannot write to a finished session log scanner')
     const chunkStart = this.inputBytes
     this.inputBytes += chunk.length
+    if (this.fragments.length === 0 && chunk.length <= 4 * 1024 * 1024 && chunk[chunk.length - 1] === 0x0A) {
+      this.consumeCompleteChunk(chunk, chunkStart)
+      return
+    }
     let lineStart = 0
     for (
       let newline = chunk.indexOf(0x0A);
@@ -435,7 +439,8 @@ export class SessionLogScanner {
         this.fragments = []
         this.fragmentBytes = 0
       }
-      this.consumeEventLine(line, chunkStart + newline + 1)
+      this.consumeEventLine(line.toString('utf8'))
+      if (this.issue === undefined) this.committedBytes = chunkStart + newline + 1
       lineStart = newline + 1
     }
     if (lineStart < chunk.length) {
@@ -443,6 +448,25 @@ export class SessionLogScanner {
       this.fragments.push(fragment)
       this.fragmentBytes += fragment.length
     }
+  }
+
+  private consumeCompleteChunk(chunk: Buffer, chunkStart: number): void {
+    const previousCount = this.eventCount
+    const lines = chunk.toString('utf8').split('\n')
+    lines.pop()
+    for (const line of lines) this.consumeEventLine(line)
+    if (this.issue === undefined) {
+      this.committedBytes = this.inputBytes
+      return
+    }
+    // Replacement characters in decoded UTF-8 can occupy a different number
+    // of bytes from their source. Recover the truncation offset from the bytes.
+    if (this.eventCount === previousCount) return
+    let end = 0
+    for (let index = previousCount; index < this.eventCount; index += 1) {
+      end = chunk.indexOf(0x0A, end) + 1
+    }
+    this.committedBytes = chunkStart + end
   }
 
   /**
@@ -477,12 +501,12 @@ export class SessionLogScanner {
     }
   }
 
-  /** Decode one complete event row and update the contiguous prefix. */
-  private consumeEventLine(line: Buffer, endByte: number): void {
+  /** Decode one complete event row and update the accepted row count. */
+  private consumeEventLine(line: string): void {
     this.eventLine += 1
     let decoded: unknown
     try {
-      decoded = JSON.parse(line.toString('utf8')) as unknown
+      decoded = JSON.parse(line) as unknown
     } catch {
       const issue = new Error(`corrupt session log: unparsable committed event at line ${this.eventLine}`)
       if (this.recovery === 'strict') throw issue
@@ -490,24 +514,20 @@ export class SessionLogScanner {
       return
     }
 
-    // This scanner accepts only current-generation files. Owned structural refusal must
-    // precede its recoverable-tail suppression, independently of the strict decoder state.
-    try {
-      assertV4RowAdmission(decoded, KNOWN_SESSION_EVENT_TYPES)
-    } catch (error: unknown) {
-      if (error instanceof SessionFormatUnsupportedMigrationError) throw new SessionFormatUnsupportedError(error.message)
-      throw error
-    }
-
     if (this.issue !== undefined) {
-      if (typeof decoded === 'object' && decoded !== null
-        && (decoded as { type?: unknown }).type === 'turn/end') throw this.issue
+      this.assertRowAdmission(decoded)
+      if (isSessionFormatJsonObject(decoded) && decoded['type'] === 'turn/end') throw this.issue
       return
+    }
+    // The codec defers this payload when called without reader vocabulary.
+    if (isSessionFormatJsonObject(decoded) && decoded['type'] === 'developer/message' && decoded['ignorable'] === true) {
+      this.assertRowAdmission(decoded)
     }
     try {
       this.restore.decodeRow(decoded)
     } catch (error: unknown) {
-      // Unsupported current-format rows have already been refused before recovery.
+      // The scanner's hard admission errors take precedence over tail recovery.
+      this.assertRowAdmission(decoded)
       /* v8 ignore next -- every production Session format decoder rejects with Error. */
       const detail = error instanceof Error ? error.message : String(error)
       const issue = new Error(`corrupt session log: invalid committed event at line ${this.eventLine}: ${detail}`, {
@@ -515,12 +535,19 @@ export class SessionLogScanner {
       })
       if (this.recovery === 'strict') throw issue
       this.issue = issue
-      if (typeof decoded === 'object' && decoded !== null
-        && (decoded as { type?: unknown }).type === 'turn/end') throw issue
+      if (isSessionFormatJsonObject(decoded) && decoded['type'] === 'turn/end') throw issue
       return
     }
     this.eventCount += 1
-    this.committedBytes = endByte
+  }
+
+  private assertRowAdmission(row: unknown): void {
+    try {
+      assertV4RowAdmission(row, KNOWN_SESSION_EVENT_TYPES)
+    } catch (error: unknown) {
+      if (error instanceof SessionFormatUnsupportedMigrationError) throw new SessionFormatUnsupportedError(error.message)
+      throw error
+    }
   }
 }
 

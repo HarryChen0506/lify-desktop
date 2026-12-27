@@ -2238,6 +2238,20 @@ describe('JsonlSessionPersistence: scanLog unit', () => {
     ].join('\n'))) }).toThrow(/seq gap/)
   })
 
+  it('reports the byte offset after the last accepted row even when UTF-8 replacements differ in length', () => {
+    const header = Buffer.from(`${JSON.stringify(toHeaderLine(meta('scanner-byte-offset')))}\n`)
+    const row = Buffer.from('{"type":"plugin:test/opaque","seq":0,"time":1,"ignorable":true,"data":"?"}\n')
+    row[row.indexOf('?')] = 0xFF
+    const scan = scanLog(Buffer.concat([header, row, Buffer.from('{malformed}\n')]))
+    expect(scan.events[0]?.data).toBe('\uFFFD')
+    expect(scan.committedBytes).toBe(header.length + row.length)
+
+    const split = new SessionLogScanner(header)
+    split.write(row)
+    split.write(Buffer.from('{malformed}\nunterminated'))
+    expect(split.finish()).toEqual(scan)
+  })
+
   it('incrementally scans records split across reusable decoder chunks', () => {
     const header = Buffer.from(`${JSON.stringify(toHeaderLine(meta('incremental')))}\n`)
     const body = Buffer.from(`${oneTurnLog().map(event => JSON.stringify(event)).join('\n').replace('"hi"', '"你好"')}\n`)

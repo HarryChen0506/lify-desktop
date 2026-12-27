@@ -49,7 +49,7 @@ export { SessionPreparation } from './preparation.ts'
 export type { SessionPreparationOptions } from './preparation.ts'
 export { foldSurface } from './surface.ts'
 export { canonicalHeader, headerEquals } from './request-header.ts'
-export { validateSessionLog } from './validation.ts'
+export { checkSessionLogWithSurface, validateSessionLog } from './validation.ts'
 
 type SessionCallback = (...args: unknown[]) => unknown
 

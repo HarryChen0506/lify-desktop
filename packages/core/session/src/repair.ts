@@ -44,43 +44,39 @@ const CLOSER_TEXT = {
  * Return deterministic synthetic events that close an open tail turn. Unmatched
  * calls receive error results first, followed by an open `step/end` and a
  * cause-specific `turn/end`; sequences continue the log and timestamps reuse the
- * last real event. A balanced or empty log returns no events.
+ * last real event. Recovery folds only the last open turn. A balanced or
+ * empty log returns no events.
  *
  * @param events - the loaded durable log to scan (a valid committed prefix, possibly with a crash tail).
  * @param cause - the owning close operation: selects result wording and the turn-ending reason.
  * @returns the synthetic closer events to append after `events`, in order; empty when the log is already balanced.
  */
 export function openTurnClosers(events: readonly SessionEvent[], cause: OpenTurnCloseCause): SessionEvent[] {
-  let openTurn: number | null = null
+  const last = events.at(-1)
+  if (last === undefined) return []
+  const boundary = events.findLastIndex(event => event.type === 'turn/start' || event.type === 'turn/end')
+  const start = events[boundary]
+  if (start?.type !== 'turn/start') return []
+
+  const openTurn = start.data.turn
   let openStep: number | null = null
   const recovery = new ToolCallRecovery(cause)
-  for (const event of events) {
+  recovery.observe(start)
+  for (let index = boundary + 1; index < events.length; index += 1) {
+    const event = events[index] as SessionEvent
     recovery.observe(event)
     switch (event.type) {
-      case 'turn/start':
-        openTurn = event.data.turn
-        openStep = null
-        break
-      case 'turn/end':
-        openTurn = null
-        openStep = null
-        break
       case 'step/start':
         openStep = event.data.step
         break
       case 'step/end':
         openStep = null
         break
-      // Other event types do not move the turn/step boundary cursor.
+      // Other events in the open turn do not change its step cursor.
       default:
         break
     }
   }
-
-  // Balanced log (no open tail turn): nothing to close. An open turn implies
-  // `events` is non-empty (its turn/start was logged), so `last` exists.
-  const last = events.at(-1)
-  if (openTurn === null || last === undefined) return []
 
   // The last real event supplies the seq base and the timestamp for the
   // synthetic closers (reusing the last timestamp keeps them deterministic and

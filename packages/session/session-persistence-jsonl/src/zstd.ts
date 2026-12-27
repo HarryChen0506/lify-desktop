@@ -21,6 +21,12 @@ const CHECKSUM_OPTIONS: ZstdOptions = {
 const INCOMPLETE_FRAME_OPTIONS: ZstdOptions = {
   finishFlush: constants.ZSTD_e_flush,
 }
+const FRAME_GROUP_COMPRESSED_BYTES = 64 * 1024
+const FRAME_GROUP_OPTIONS: ZstdOptions = {
+  info: true,
+  chunkSize: 128 * 1024,
+  maxOutputLength: 4 * 1024 * 1024,
+}
 
 /** Byte range occupied by one structurally complete Zstandard frame. */
 export interface ZstdFrameRange {
@@ -119,6 +125,74 @@ export async function compressZstdFrame(input: Buffer | string): Promise<Buffer>
  */
 export async function decompressZstdFrame(input: Buffer): Promise<Buffer> {
   return zstdDecompressAsync(input)
+}
+
+function decodeFrameGroup(input: Buffer): Promise<Buffer | undefined> {
+  return new Promise((resolve) => {
+    zstdDecompress(input, FRAME_GROUP_OPTIONS, (error, result: unknown) => {
+      // Some Node releases stop at the first frame without reporting an error.
+      if (error || typeof result !== 'object' || result === null || !('buffer' in result) || !('engine' in result)
+        || !Buffer.isBuffer(result.buffer) || typeof result.engine !== 'object' || result.engine === null
+        || !('bytesWritten' in result.engine) || result.engine.bytesWritten !== input.length) {
+        resolve(undefined)
+        return
+      }
+      resolve(result.buffer)
+    })
+  })
+}
+
+/**
+ * Decode contiguous event frames in order with at most two bounded native jobs in flight.
+ * @param source - concatenated Zstandard frame bytes.
+ * @param frames - structurally complete frame ranges, including the already decoded header frame.
+ * @param write - ordered consumer of accepted plaintext chunks.
+ * @param signal - cancellation checked between chunks and before starting more decoder work.
+ * @returns the index of the first frame requiring position-aware decoding, or `frames.length` when done.
+ */
+export async function decodeZstdFrameGroups(
+  source: Buffer,
+  frames: readonly ZstdFrameRange[],
+  write: (chunk: Buffer) => void | Promise<void>,
+  signal?: AbortSignal,
+): Promise<number> {
+  let cursor = 1
+  function startGroup() {
+    signal?.throwIfAborted()
+    const first = frames[cursor]
+    if (first === undefined) return
+    const limit = first.start + FRAME_GROUP_COMPRESSED_BYTES
+    let endByte = first.end
+    if (endByte > limit) return
+    const from = cursor
+    cursor += 1
+    while (cursor < frames.length) {
+      const next = frames[cursor]
+      if (next === undefined || next.end > limit) break
+      endByte = next.end
+      cursor += 1
+    }
+    return { from, plaintext: decodeFrameGroup(source.subarray(first.start, endByte)) }
+  }
+
+  let current = startGroup()
+  let next: ReturnType<typeof startGroup>
+  try {
+    next = startGroup()
+    while (current !== undefined) {
+      const plaintext = await current.plaintext
+      signal?.throwIfAborted()
+      // Replay from the start of the failing group so a corrupt frame reports
+      // its byte position and keeps its ordering relative to row errors.
+      if (plaintext === undefined) return current.from
+      current = next
+      next = startGroup()
+      await write(plaintext)
+    }
+    return cursor
+  } finally {
+    await Promise.all([current?.plaintext, next?.plaintext])
+  }
 }
 
 /** Common lifecycle for interchangeable synchronous multi-frame decoders. */
