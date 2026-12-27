@@ -33,6 +33,8 @@
 | Fork | 1,000 个 Session | 十个长度分层、p99 Session 和最长 Session 的 `session.fork` 返回 |
 | Workspace 启动 | 760 个项目目录中的 5,300 个只有 header 的 Session，其中 30 个目录已删除 | 冷 `sessionPersistence.list()` 和 Workspace 注册表启动，各在一个新进程中 |
 
+内容搜索 worker 每两秒续查一次，以确认搜索是否已覆盖全部语料。两秒与侧栏默认的首次重试间隔相同。固定间隔让每次采样之间计划等待两秒。
+
 <a id="dev-note"></a>
 
 ## 开发备注

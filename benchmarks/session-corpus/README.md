@@ -33,6 +33,8 @@ From the repository root, build the libraries and workers with `pnpm run build:b
 | Fork | 1,000 Sessions | `session.fork` return for ten length strata, the p99 Session, and the longest Session |
 | Workspace startup | 5,300 header-only Sessions in 760 project directories, 30 of them removed | Cold `sessionPersistence.list()` and Workspace registry startup, each in a fresh process |
 
+The content search worker checks completeness by continuing the first query every two seconds, matching the sidebar's default initial retry delay. The fixed interval limits the scheduled wait between samples to two seconds.
+
 <a id="dev-note"></a>
 
 ## Dev Note

@@ -318,17 +318,18 @@ async function measureList(root: string, expected: number): Promise<ListReport> 
   }
 }
 
-/** Interval between completeness checks while the search index finishes its build. */
-const COMPLETE_POLL_MS = 100
+/** Use the sidebar's default initial retry delay for each completeness sample. */
+const COMPLETE_POLL_MS = 2_000
 
 /** Read one streamed Session search to its `done` frame. */
 async function search(
   controller: SessionController,
   query: string,
   signal: AbortSignal,
+  continuation = false,
 ): Promise<{ readonly items: number; readonly complete: boolean }> {
   let items = 0
-  for await (const frame of controller.searchStream({ query, archived: 'include' }, signal)) {
+  for await (const frame of controller.searchStream({ query, archived: 'include', continuation }, signal)) {
     if (frame.type === 'matches') items += frame.items.length
     else return { items, complete: frame.complete }
   }
@@ -346,11 +347,11 @@ async function measureSearch(root: string): Promise<SearchReport> {
     const first = await search(controller, SEARCH_QUERIES[0], signal)
     const firstDone = performance.now()
     const cpuFirstDone = cpuMs()
-    // The build continues behind the first answer; poll until a search covers every stored Session.
+    // A fixed cadence limits the scheduled wait before each completeness check.
     let complete = first.complete
     while (!complete) {
       await scheduler.wait(COMPLETE_POLL_MS)
-      complete = (await search(controller, SEARCH_QUERIES[0], signal)).complete
+      complete = (await search(controller, SEARCH_QUERIES[0], signal, true)).complete
     }
     const completeDone = performance.now()
     const cpuCompleteDone = cpuMs()

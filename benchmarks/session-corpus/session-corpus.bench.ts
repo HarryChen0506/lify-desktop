@@ -48,10 +48,11 @@ const RECORDED_CI_MS = {
   listBoot: 2_317.8,
   listFirst: 3_228.7,
   listRepeat: 2_636.4,
-  // Highest of five hosted CI samples; the reports do not record the runner model.
+  // The runner model was not recorded for first and repeat search.
   searchFirst: 256.7,
-  searchComplete: 36_400,
   searchRepeat: 27.3,
+  // Highest of two hosted Xeon 6973P-C samples with two-second continuation checks.
+  searchComplete: 64_060,
   forkStratumMedian: 95.5,
   forkP99: 1_066.2,
   forkLongest: 20_326.7,
@@ -62,8 +63,8 @@ const EXPECTED_CI_MS = {
   listFirst: 3_300,
   listRepeat: 2_700,
   searchFirst: 300,
-  searchComplete: 37_000,
   searchRepeat: 60,
+  searchComplete: 68_000,
   forkStratumMedian: 100,
   forkP99: 1_100,
   forkLongest: 20_400,
