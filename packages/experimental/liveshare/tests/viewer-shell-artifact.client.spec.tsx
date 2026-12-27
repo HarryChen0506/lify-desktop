@@ -84,10 +84,6 @@ describe('Assembled liveshare viewer page', () => {
     // Session, so a viewer browses the share exactly like an owner browses their sessions.
     const tree = await screen.findByRole('tree', { name: 'Sessions' })
     expect(tree.querySelectorAll('[role="treeitem"]').length).toBeGreaterThan(0)
-    // What it must not carry is any action this page cannot perform: no Session or Workspace
-    // management entries, and no New Session affordance (the endpoints its access snapshot excludes).
-    expect(screen.queryByRole('button', { name: /^New session in / })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'New session' })).toBeNull()
     const workspace = inputFixture.context().get('workspaces')?.list.getSnapshot().items[0]
     if (workspace === undefined) throw new Error('shared Workspace is not listed')
     const menus = inputFixture.context().get('contextMenus')
@@ -99,7 +95,7 @@ describe('Assembled liveshare viewer page', () => {
     expect(workspaceMenu.source.getSnapshot()).toEqual([])
     workspaceMenu.dispose()
     // A Session row keeps its menu for Copy Session ID, and every write verb in it hides itself.
-    const rowMenu = screen.getAllByRole('button', { name: /^Session actions for / })[0]
+    const rowMenu = within(tree).getAllByRole('button', { name: /^Session actions for / })[0]
     if (rowMenu === undefined) throw new Error('no Session row menu')
     await act(async () => { fireEvent.click(rowMenu) })
     expect((await screen.findAllByRole('menuitem')).map(item => item.textContent)).toEqual(['Copy Session ID'])
@@ -107,10 +103,6 @@ describe('Assembled liveshare viewer page', () => {
     await waitFor(() => { expect(screen.queryByRole('menu')).toBeNull() })
     expect(document.body.textContent).not.toContain('Fork session')
     expect(document.body.textContent).not.toContain('Archive session')
-    // Global settings belong to the owner's DSH, so the viewer page boots no settings surface at
-    // all: the row that opens it comes from a module this roster never carries, and its label —
-    // `settings.trigger` in ui-settings-general — is what a booted one would be named.
-    expect(screen.queryByRole('button', { name: /^(设置|Settings)$/u })).toBeNull()
     // No write affordance reaches a viewer: the framework's own composer block makes the editor
     // non-editable and states why, and the session management verbs belong to the owner's DSH,
     // which refuses them server-side anyway.
@@ -119,12 +111,6 @@ describe('Assembled liveshare viewer page', () => {
     // unconfirmed instead of presenting an access it was never told it holds.
     expect(document.body.textContent).toContain('could not be confirmed')
     expect(document.body.textContent).not.toContain('仅可查看')
-    // The fixture Session is running, and a viewer cannot interrupt the owner's generation: the
-    // composer offers neither Stop nor Send.
-    expect(screen.queryByRole('button', { name: 'Stop generating' })).toBeNull()
-    expect(screen.queryByRole('button', { name: /发送|Send/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: /附件|Attach|上传|Upload/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: /重命名|Rename|归档|Archive|删除|Delete|Fork/ })).toBeNull()
     // The model this Session runs on is stated where a DSH user looks for it, and it is a label: the
     // reader cannot change the owner's model, but nothing here hides which one the owner chose.
     await waitFor(() => { expect(document.querySelector('[data-liveshare-viewer-seat="model"]')).not.toBeNull() })
@@ -132,11 +118,17 @@ describe('Assembled liveshare viewer page', () => {
     expect(modelSeat?.tagName).toBe('SPAN')
     expect(modelSeat?.textContent).toMatch(/deepseek/iu)
     expect(modelSeat?.querySelector('button, select, [role="button"], [role="combobox"]')).toBeNull()
-    expect(screen.queryByRole('button', { name: /model|模型/iu })).toBeNull()
     // The turn tail is on screen, and it offers no branch action: this page cannot write, so the
     // Chat surface never registers one for the shared Session.
     expect(document.querySelector('[data-actions-reveal]')).not.toBeNull()
-    expect(screen.queryByRole('button', { name: 'Branch into a new conversation' })).toBeNull()
+    // Check absent owner actions in one accessible-name scan of the full transcript.
+    const ownerActions = [
+      /^(?:设置|Settings|New session|Stop generating|Branch into a new conversation)$/u,
+      /^New session in /u,
+      /发送|Send|附件|Attach|上传|Upload|重命名|Rename|归档|Archive|删除|Delete|Fork/u,
+      /model|模型/iu,
+    ]
+    expect(screen.queryAllByRole('button', { name: name => ownerActions.some(action => action.test(name)) })).toEqual([])
     // The assembled conversation renders the fixture history through the real presentation plugins:
     // a user turn, an assistant turn whose Markdown became a highlighted code block, and a tool card.
     expect(document.body.textContent).toContain('问题 51：fixture 历史消息')

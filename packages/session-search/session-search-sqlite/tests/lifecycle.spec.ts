@@ -203,19 +203,21 @@ describe('index lifecycle', () => {
 
   it('paces warmup slices, and a query preempts a pending warmup delay', async () => {
     const s = await jsonlStore()
+    // Windows coverage can take over a second to open SQLite and read all four Sessions.
+    const buildWait = { timeout: 10_000 }
     for (let index = 0; index < 4; index += 1) await s.store(`s${index}`, turns(0, `ember ${index}`), { createdAt: 1000 + index })
     // Multi-slice warmup with a proportional cooldown.
     const paced = await s.mount({
       indexPath: join(s.root, 'paced.sqlite'), warmup: true, warmupDelayMs: 5, backgroundPauseMs: 5, warmupCooldownMultiplier: 3, buildSessions: 1,
     })
-    await vi.waitFor(() => { expect(indexedSessions(join(s.root, 'paced.sqlite'))).toBe(4) })
+    await vi.waitFor(() => { expect(indexedSessions(join(s.root, 'paced.sqlite'))).toBe(4) }, buildWait)
     await paced.close()
 
     // Zero cooldown multiplier uses backgroundPauseMs directly during warmup.
     const unscaled = await s.mount({
       indexPath: join(s.root, 'unscaled.sqlite'), warmup: true, warmupDelayMs: 0, backgroundPauseMs: 5, warmupCooldownMultiplier: 0, buildSessions: 1,
     })
-    await vi.waitFor(() => { expect(indexedSessions(join(s.root, 'unscaled.sqlite'))).toBe(4) })
+    await vi.waitFor(() => { expect(indexedSessions(join(s.root, 'unscaled.sqlite'))).toBe(4) }, buildWait)
     await unscaled.close()
 
     // A query arrives while warmupDelayMs is still pending and takes over the build.
@@ -223,7 +225,7 @@ describe('index lifecycle', () => {
       indexPath: join(s.root, 'flat.sqlite'), warmup: true, warmupDelayMs: 60_000, backgroundPauseMs: 5, warmupCooldownMultiplier: 0, buildSessions: 1, queryWaitMs: 0,
     })
     await flat.search({ query: 'ember' })
-    await vi.waitFor(async () => { expect(await flat.search({ query: 'ember' })).toMatchObject({ items: [{}, {}, {}, {}], complete: true }) })
+    await vi.waitFor(async () => { expect(await flat.search({ query: 'ember' })).toMatchObject({ items: [{}, {}, {}, {}], complete: true }) }, buildWait)
     await flat.close()
   })
 

@@ -99,6 +99,7 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
       const initialEditor = await source.elementHandle()
       if (initialEditor === null) throw new Error('source editor did not mount')
       await more.click()
+      await preview.locator('[data-textpreview-more]:enabled').waitFor()
       await expectCopiedPrefix(PAGE_LINES * 2)
       expect(await initialEditor.evaluate(node => node.isConnected)).toBe(true)
       expect(await find.inputValue()).toBe('SEARCH_')
