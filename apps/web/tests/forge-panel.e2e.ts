@@ -1122,6 +1122,7 @@ it.skipIf(MODE === 'record')('shows the activity of a pull request on the Code r
 it.skipIf(MODE === 'record')('names the page where its list does not show and clears the macOS window controls on the Code review page', async () => {
   const { scaffold, page, tripwire } = await launchPanel('web-e2e-forge-review-chrome', 'normal', {
     lists: { 'review-requested': [7], 'authored': [], 'involved': [] },
+    desktop: 'darwin',
   })
   // The scaffold expects its recorded model call to be consumed, so the borrowed conversation runs first.
   const { settled } = await sendPrompt(page, scaffold)
@@ -1150,7 +1151,6 @@ it.skipIf(MODE === 'record')('names the page where its list does not show and cl
 
   // The desktop shell marks the root, and the frame reads the mark as it draws. With the sidebar folded it keeps its
   // two controls beside the window's traffic lights, over the page's top-left corner: the detail bar starts after them.
-  await page.evaluate(() => { document.documentElement.dataset.platform = 'darwin' })
   await page.locator('[data-sidebar-toggle]').click()
   const seat = page.locator('[data-shell-leading]')
   await seat.waitFor()

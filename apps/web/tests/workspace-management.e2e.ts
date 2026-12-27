@@ -733,9 +733,10 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
       await hoverPage.clock.runFor(1)
       const record = async (stage: string, title: string): Promise<void> => {
         // The clock stays paused: wait for React's commit without advancing another hover dwell.
-        await card.getByText(title, { exact: true }).waitFor()
-        expect(await card.count()).toBe(1)
-        expect(await card.getByText(title, { exact: true }).isVisible()).toBe(true)
+        await expect.poll(async () => ({
+          count: await card.count(),
+          visible: await card.getByText(title, { exact: true }).first().isVisible(),
+        })).toEqual({ count: 1, visible: true })
         observations.push({ stage, exclusive: true })
       }
       await record('first-workspace-after-dwell', 'gamma-ws')
