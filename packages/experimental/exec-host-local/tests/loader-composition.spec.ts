@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { format } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -13,6 +14,7 @@ import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import { resolveRgPath } from '@deepseek-ai/dsh-util-ripgrep'
+import { exists } from '../../exec-host/tests/fixtures/processes.ts'
 import * as LocalExecHost from '../src/index.ts'
 
 /** A failure this host's ripgrep resolution reports instead of its path, when a test sets one. */
@@ -61,6 +63,21 @@ async function boot(config: Record<string, unknown> = {}, registry: Record<strin
   return ctx
 }
 
+/** Observe the child publishing its PID after installing its signal handler. */
+async function waitForChildPid(path: string, signal: AbortSignal): Promise<number> {
+  for (;;) {
+    signal.throwIfAborted()
+    try {
+      const pid = Number(await readFile(path, { encoding: 'utf8', signal }))
+      if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('Execution child published an invalid PID')
+      return pid
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+    await sleep(50, undefined, { signal })
+  }
+}
+
 describe('local execution host through Loader', () => {
   it('registers metadata and runs filesystem, process and origin calls in a separate process', async () => {
     const ctx = await boot()
@@ -100,24 +117,45 @@ describe('local execution host through Loader', () => {
     ])
   })
 
-  it('ends an active execution process and its exec child when the provider is disposed', async () => {
+  it('ends an active execution process and its exec child when the provider is disposed', async ({ signal }) => {
     const owner = await boot({ killGraceMs: 1000 }, { killGraceMs: 2000 })
     const file = join(directory!, 'active-pid')
-    const hold = owner.execHosts.define(async ({ node, file }: { node: string; file: string }, env) => {
-      return await env.exec([node, '-e', `process.on('SIGTERM', () => {}); require('fs').writeFileSync(${JSON.stringify(file)}, String(process.pid)); setInterval(() => {}, 1000)`])
-    }, { result: z.unknown() })
-    const pending = hold(owner.execHosts.handle('local-test'), { node: process.execPath, file }, { signal: new AbortController().signal })
-    const rejected = expect(pending).rejects.toThrow()
-    let pid = 0
-    await vi.waitFor(async () => { pid = Number(await readFile(file, 'utf8')); expect(pid).toBeGreaterThan(0) })
+    const script = `
+      const { renameSync, writeFileSync } = require('node:fs')
+      const path = ${JSON.stringify(file)}
+      process.on('SIGTERM', () => {})
+      writeFileSync(path + '.tmp', String(process.pid))
+      renameSync(path + '.tmp', path)
+      setInterval(() => {}, 1000)
+    `
+    const hold = owner.execHosts.define((argv: string[], env) => env.exec(argv), { result: z.unknown() })
+    const cleanup = new AbortController()
+    const lifetime = AbortSignal.any([signal, cleanup.signal])
+    const pending = hold(owner.execHosts.handle('local-test'), [process.execPath, '-e', script], { signal: lifetime })
+    const ready = waitForChildPid(file, lifetime)
     try {
+      const pid = await Promise.race([ready, pending.then(() => {
+        throw new Error('Execution returned before the child published its PID')
+      })])
+      expect(exists(pid)).toBe(true)
       await owner.fiber.dispose()
-      await rejected
-      await vi.waitFor(() => { expect(() => process.kill(pid, 0)).toThrow() })
+      await expect(pending).rejects.toThrow('was unregistered')
+      await expect.poll(() => exists(pid)).toBe(false)
     } finally {
-      try { process.kill(pid, 'SIGKILL') } catch (error) {
-        // ESRCH: normal disposal already ended the child.
-        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+      cleanup.abort()
+      try {
+        await owner.fiber.dispose()
+      } finally {
+        const [child] = await Promise.allSettled([ready, pending])
+        if (child.status === 'fulfilled' && exists(child.value)) {
+          try {
+            process.kill(child.value, 'SIGKILL')
+          } catch (error) {
+            // ESRCH: the child exited between the liveness check and the signal.
+            if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+          }
+          await expect.poll(() => exists(child.value)).toBe(false)
+        }
       }
     }
   })

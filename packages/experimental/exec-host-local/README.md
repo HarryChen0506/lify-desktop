@@ -98,4 +98,6 @@ None; this package neither assembles nor sends model requests.
 
 Source composition tests explicitly select the erasable daemon entry, so they work without built artifacts. Installed-path verification uses the bundled daemon.
 
+The provider disposal test waits within the test runner's budget for either a published child PID or an execution error. The child publishes the PID after installing its signal handler. The test verifies that disposal ends the observed process.
+
 </details>
