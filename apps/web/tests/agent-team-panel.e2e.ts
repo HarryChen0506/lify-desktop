@@ -267,6 +267,10 @@ describe('web e2e: agent teamwork panel', () => {
         await page.keyboard.press('Escape')
         const summary = menu.getByRole('menuitem', { name: 'Agent teamwork Off', exact: true })
         await summary.waitFor()
+        await expect.poll(() => menu.evaluate((element) => {
+          const { left, right } = element.getBoundingClientRect()
+          return left >= 12 && right <= innerWidth - 12
+        })).toBe(true)
         const rootBounds = await menu.evaluate((element) => {
           const { width, left, right } = element.getBoundingClientRect()
           return { width, left, right }
