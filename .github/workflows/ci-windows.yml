@@ -246,6 +246,8 @@ jobs:
       # unbuilt checkouts.
       - name: Run Windows coverage shard
         shell: pwsh
+        env:
+          LIFY_WINDOWS_REQUIRED: &lifyRequired ${{ github.repository == 'HarryChen0506/lify-desktop' && github.event_name == 'pull_request' && github.base_ref == 'dev' }}
         run: pnpm run check:ci:coverage-shard
       - name: Upload coverage shard blobs
         uses: actions/upload-artifact@v7.0.1
@@ -312,6 +314,7 @@ jobs:
         shell: pwsh
         env:
           NODE_OPTIONS: --max-old-space-size=4096
+          LIFY_WINDOWS_REQUIRED: *lifyRequired
         run: pnpm run test:coverage:merge-shards "$env:RUNNER_TEMP/coverage-shards"
       - name: Save coverage duration history
         # Save the merged timings even when the threshold check fails; the

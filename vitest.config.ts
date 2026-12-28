@@ -89,7 +89,14 @@ const nonLinuxWebWorkerTests = process.platform === 'linux'
       'packages/experimental/webworker-runtime/tests/node/sandbox-stack.spec.ts',
     ]
 
-const platformUnsupportedTests = [...windowsUnsupportedTests, ...nonLinuxWebWorkerTests]
+// The Lify dev Windows shards and their merge share one inventory. LiveShare
+// runs with its own per-file coverage check in lify-windows-liveshare.yml.
+const separateLiveShare = process.env.LIFY_WINDOWS_REQUIRED === 'true'
+const platformUnsupportedTests = [
+  ...windowsUnsupportedTests,
+  ...nonLinuxWebWorkerTests,
+  ...separateLiveShare ? ['packages/experimental/liveshare/tests/**'] : [],
+]
 
 const windowsUnsupportedCoveragePackages = process.platform === 'win32'
   ? [...windowsUnsupportedPackages, 'packages/subprocess/*']
@@ -505,6 +512,7 @@ export default defineConfig({
         // Command executor lifecycle branches need the same maturing lanes.
         // TODO(gui): cover and remove with the client test lane above.
         'packages/interaction/commands/src/index.ts',
+        ...separateLiveShare ? ['packages/experimental/liveshare/src/**'] : [],
         ...windowsUnsupportedCoveragePackages.map(path => `${path}/src/**/*.ts`),
         ...windowsUnsupportedCoverageFiles,
         ...windowsOnlyCoverageExclusions,

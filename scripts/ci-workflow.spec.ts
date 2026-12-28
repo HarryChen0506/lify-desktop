@@ -59,6 +59,37 @@ describe('CI workflow', () => {
       .toBe('macos-15-intel')
   })
 
+  it('separates LiveShare from both Windows coverage stages only on Lify dev PRs', () => {
+    const windows = loadWorkflow('.github/workflows/ci-windows.yml')
+    const github = { repository: 'HarryChen0506/lify-desktop', event_name: 'pull_request', base_ref: 'dev' }
+    for (const [job, step] of [
+      ['windows-coverage', 'Run Windows coverage shard'],
+      ['windows-coverage-report', 'Merge coverage shards and check thresholds'],
+    ] as const) {
+      const env = workflowStepsForTest(windows, job).find(entry => entry.name === step)?.env
+      if (!isRecord(env)) throw new TypeError('Both Windows coverage stages must select the same test inventory')
+      const separate = (overrides: Partial<typeof github>) =>
+        evaluateRunsOn(env.LIFY_WINDOWS_REQUIRED, { github: { ...github, ...overrides } })
+      expect(separate({})).toBe(true)
+      expect(separate({ base_ref: 'main' })).toBe(false)
+      expect(separate({ event_name: 'push' })).toBe(false)
+      expect(separate({ repository: 'deepseek-ai/deepseek-harness' })).toBe(false)
+    }
+
+    const advisory = loadWorkflow('.github/workflows/lify-windows-liveshare.yml')
+    expect(advisory.on).toEqual({ pull_request: { branches: ['dev'] } })
+    expect(workflowJob(advisory, 'liveshare')).toMatchObject({
+      if: "github.repository == 'HarryChen0506/lify-desktop'",
+      'runs-on': 'windows-2025',
+      name: 'Windows LiveShare (advisory)',
+    })
+    expect(workflowStepsForTest(advisory, 'liveshare').at(-1)).toMatchObject({
+      shell: 'pwsh',
+      run: 'pnpm exec vitest run packages/experimental/liveshare/ --maxWorkers=3 --coverage '
+        + "'--coverage.include=packages/experimental/liveshare/src/**/*.{ts,tsx}'",
+    })
+  })
+
   it('leaves a CPU free for subprocesses in Lify Windows coverage', () => {
     const coverage = workflowJob(loadWorkflow('.github/workflows/ci-windows.yml'), 'windows-coverage')
     if (!isRecord(coverage.env)) throw new TypeError('Windows coverage must define its worker budget in env')

@@ -47,7 +47,8 @@ Lify 欢迎页的品牌标语使用偶数像素行高，避免垂直居中的输
 | --- | --- |
 | `Lify Linux required` | 静态检查、lint、构建、另一主版本 TypeScript 和 Node 兼容性任务均须成功，跳过或取消也不通过。 |
 | `Build Lify PR preview / preview` | 桌面启动、品牌、沙箱策略、会话存储、欢迎页、权限菜单、设备登录和预览构建须通过。 |
-| `windows checks passed`、`python checks passed`、Linux 发布器隔离安装和发布演练 | 必须通过。Windows 权限相关失败需要单独确认。 |
+| `windows checks passed`、`python checks passed`、Linux 发布器隔离安装和发布演练 | 必须通过。Windows 汇总要求发布器、构建、原生测试、两个覆盖率分片及合并报告全部通过。沙箱 ACL 测试仍在必过分片内。 |
+| `Windows LiveShare (advisory)` | 独立运行 LiveShare 单元测试和逐文件覆盖率检查，失败会保留日志，不阻塞合并。 |
 | 上游 Linux 全量汇总 `all checks passed` | 观察性能阈值、全量覆盖率、快照和实验功能。保留失败日志，逐项检查新增失败。涉及 Lify 回归、安全、数据完整性或发布的问题须处理后再合并。 |
 
 以上分级仅用于本仓库的 dev PR。GitHub 是否强制执行取决于 dev 的分支保护设置。发布前还须验证目标平台，排队取消不能视为通过。
