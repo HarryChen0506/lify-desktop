@@ -1228,3 +1228,16 @@ jobs:
           exit 1
       - name: All checks passed
         run: echo "All needed jobs succeeded (${{ join(needs.*.result, ', ') }})"
+
+  lify-dev-checks-passed:
+    name: Lify Linux required
+    if: ${{ !cancelled() && github.repository == 'HarryChen0506/lify-desktop' && github.event_name == 'pull_request' && github.base_ref == 'dev' }}
+    runs-on: ubuntu-24.04
+    needs: [node-24, node-24-lint, node-24-build, node-24-typecheck-cross-check, node-compat]
+    steps:
+      - name: Check mandatory Linux jobs
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "- \(.key) — \(.value.result)"' <<< "$RESULTS" >> "$GITHUB_STEP_SUMMARY"
+          jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"

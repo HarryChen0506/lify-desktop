@@ -29,6 +29,19 @@ function expectCoverageShardTimingRestore(lanes: Record<string, unknown>[], pref
 }
 
 describe('CI workflow', () => {
+  it('requires successful Linux build and compatibility jobs only for Lify dev PRs', () => {
+    const job = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'lify-dev-checks-passed')
+    expect(job.needs).toEqual(['node-24', 'node-24-lint', 'node-24-build', 'node-24-typecheck-cross-check', 'node-compat'])
+    const github = { repository: 'HarryChen0506/lify-desktop', event_name: 'pull_request', base_ref: 'dev' }
+    const applies = (overrides: Partial<typeof github>) =>
+      evaluateRunsOn(job.if, { github: { ...github, ...overrides }, cancelled: () => false })
+    expect(applies({})).toBe(true)
+    expect(applies({ base_ref: 'main' })).toBe(false)
+    expect(applies({ repository: 'deepseek-ai/deepseek-harness' })).toBe(false)
+    expect(applies({ event_name: 'push' })).toBe(false)
+    expect(job.steps).toMatchObject([{ run: expect.stringContaining('all(.[]; .result == "success")') }])
+  })
+
   it('uses standard macOS Sequoia runners for the Lify publisher and native checks', () => {
     const lify = { github: { repository: 'HarryChen0506/lify-desktop' }, vars: {} }
     const upstream = { github: { repository: 'deepseek-ai/deepseek-harness' }, vars: {} }
@@ -172,7 +185,7 @@ describe('CI workflow', () => {
       && Array.isArray(bench.strategy.matrix.include) ? bench.strategy.matrix.include.length : 0
     expect(workflowJob(ci, 'node-24-bench-report').needs).toBe('node-24-bench')
     const ordinaryJobs = Object.entries(ci.jobs)
-      .filter(([name]) => !['node-compat', 'all-checks-passed', 'publisher-isolated', 'node-24-web-snapshot', 'node-24-coverage', 'node-24-coverage-report', 'node-24-bench', 'node-24-bench-report'].includes(name))
+      .filter(([name]) => !['node-compat', 'lify-dev-checks-passed', 'all-checks-passed', 'publisher-isolated', 'node-24-web-snapshot', 'node-24-coverage', 'node-24-coverage-report', 'node-24-bench', 'node-24-bench-report'].includes(name))
     for (const [name, job] of ordinaryJobs) {
       if (!isRecord(job)) throw new TypeError(`${name} must define a job`)
       expect(job).not.toHaveProperty('strategy')
@@ -289,7 +302,7 @@ describe('CI workflow', () => {
     }
     for (const id of workflowJob(ci, 'all-checks-passed').needs as string[]) visit(id)
     // The benchmark report only renders results; node-24-bench owns the verdict.
-    const bookkeeping = ['all-checks-passed', 'node-24-bench-report']
+    const bookkeeping = ['lify-dev-checks-passed', 'all-checks-passed', 'node-24-bench-report']
     expect(Object.keys(ci.jobs).filter(id => !bookkeeping.includes(id) && !covered.has(id))).toEqual([])
     expect(blocking).not.toContain('node-24-bench-report')
     expect(blocking).not.toContain('node-24-coverage')

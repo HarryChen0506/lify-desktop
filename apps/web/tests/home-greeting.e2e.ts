@@ -118,6 +118,7 @@ describe('account greeting on the blank home of the default web profile', () => 
         expect(await mark.count()).toBe(0)
         expect(await initials()).toEqual(highlighted)
         const sloganBox = (await slogan.boundingBox())!
+        expect(sloganBox.height % 2).toBe(0)
         const badgeBox = (await badge.boundingBox())!
         const cardBox = (await page.locator('[data-composer-card]').boundingBox())!
         const left = Math.min(sloganBox.x, badgeBox.x)

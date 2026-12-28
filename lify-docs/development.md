@@ -38,3 +38,16 @@ Lify 仓库中的 [Linux CI](../.github/workflows/ci.yml) 和 [Windows CI](../.g
 pnpm --filter @deepseek-ai/dsh-desktop run render:brand
 pnpm --filter @deepseek-ai/dsh-web-frontend run render:app-icons
 ```
+
+## 向 dev 提交 PR
+
+Lify 欢迎页的品牌标语使用偶数像素行高，避免垂直居中的输入框把权限菜单图标推到设备像素之间。欢迎页检查覆盖宽屏浅色和窄屏深色布局，权限菜单检查覆盖两种主题下的两倍像素密度。
+
+| 检查 | 合并前要求 |
+| --- | --- |
+| `Lify Linux required` | 静态检查、lint、构建、另一主版本 TypeScript 和 Node 兼容性任务均须成功，跳过或取消也不通过。 |
+| `Build Lify PR preview / preview` | 桌面启动、品牌、沙箱策略、会话存储、欢迎页、权限菜单、设备登录和预览构建须通过。 |
+| `windows checks passed`、`python checks passed`、Linux 发布器隔离安装和发布演练 | 必须通过。Windows 权限相关失败需要单独确认。 |
+| 上游 Linux 全量汇总 `all checks passed` | 观察性能阈值、全量覆盖率、快照和实验功能。保留失败日志，逐项检查新增失败。涉及 Lify 回归、安全、数据完整性或发布的问题须处理后再合并。 |
+
+以上分级仅用于本仓库的 dev PR。GitHub 是否强制执行取决于 dev 的分支保护设置。发布前还须验证目标平台，排队取消不能视为通过。

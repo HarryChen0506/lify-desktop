@@ -141,6 +141,9 @@ it('builds the Lify preview for its integration and release branches without pri
   expect(job.steps.filter(step => step.run?.startsWith('pnpm'))).toMatchObject([
     { run: 'pnpm install --frozen-lockfile' },
     { run: 'pnpm run build' },
+    { if: "github.base_ref == 'dev'", run: expect.stringMatching(/^pnpm exec vitest run apps[/]desktop.*sandbox-policy.*session-persistence-jsonl/) },
+    { if: "github.base_ref == 'dev'", run: expect.stringContaining('playwright install --with-deps chromium') },
+    { if: "github.base_ref == 'dev'", run: expect.stringMatching(/^pnpm run test:web:built .*home-greeting.*icon-skin.*lifecycle-chrome.*browser-device-profiles/) },
     { run: 'pnpm --filter @deepseek-ai/dsh-web-frontend run build:preview' },
     { run: preview.steps.find(step => step.name === 'Render the snapshot diff page')?.run },
   ])
