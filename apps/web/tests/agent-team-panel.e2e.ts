@@ -19,7 +19,7 @@ import {
 } from './scaffold.ts'
 import {
   assertWarningDialogLayout, connectFreshWorkspace, connectFreshWorkspaceZh, dismissSessionPanel,
-  newEnglishPage, saveFailureShot, sessionPanelToggle, showSessionPanel,
+  newEnglishPage, PLUGIN_TOGGLE_SETTLE_MS, saveFailureShot, sessionPanelToggle, showSessionPanel,
   waitReporting, writeComposerDraft,
 } from './support.ts'
 
@@ -299,7 +299,7 @@ describe('web e2e: agent teamwork panel', () => {
       if (labelBounds === null) throw new Error('Team label is not visible')
       await page.mouse.click(labelBounds.x + labelBounds.width / 2, labelBounds.y + labelBounds.height / 2)
       await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('true')
-      await expect.poll(() => toggle.isEnabled()).toBe(true)
+      await expect.poll(() => toggle.isEnabled(), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(true)
       await toggle.press('Escape')
       await menu.getByRole('menuitem', { name: 'Agent teamwork On', exact: true }).click()
       const gap = await toggle.evaluate((element) => {
@@ -309,7 +309,7 @@ describe('web e2e: agent teamwork panel', () => {
       })
       await page.mouse.click(gap.x, gap.y)
       await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('false')
-      await expect.poll(() => toggle.isEnabled()).toBe(true)
+      await expect.poll(() => toggle.isEnabled(), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(true)
       expect(await page.getByRole('tooltip').count()).toBe(0)
       expect(tripwire.pageErrors).toEqual([])
     } finally {

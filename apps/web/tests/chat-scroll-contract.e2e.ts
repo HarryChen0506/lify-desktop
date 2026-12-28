@@ -1707,8 +1707,10 @@ describe('web e2e: long Chat scroll contract', () => {
       const railScroller = rail.locator('[class*="scroller"]')
       await expect.poll(() => railScroller.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
       await expect.poll(() => rail.locator('[class*="fadeTop"]').count(), { timeout: 15_000 }).toBe(1)
-      const bodyBeforeRailScroll = await scrollGeometry(world.page)
+      // Leave the search result so its hover card cannot cover the rail.
+      await world.page.mouse.move(0, 0)
       await railScroller.hover()
+      const bodyBeforeRailScroll = await scrollGeometry(world.page)
       await world.page.mouse.wheel(0, -HISTORY_FIXTURE.turns * 10)
       await expect.poll(() => railScroller.evaluate(element => element.scrollTop)).toBe(0)
       await firstUnloaded.waitFor({ state: 'visible' })
