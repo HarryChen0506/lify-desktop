@@ -6,8 +6,10 @@
  * @module @deepseek-ai/dsh-storage-json/src/per-record-unit
  */
 
+import { readFile as readFileCallback } from 'node:fs'
 import { mkdir, readFile, readdir, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { promisify } from 'node:util'
 import type { Dirent } from 'node:fs'
 import { StorageError } from '@deepseek-ai/dsh-storage'
 import type { KvUnit, KvUnitDescriptor } from '@deepseek-ai/dsh-storage'
@@ -132,27 +134,33 @@ async function bootstrapLegacyUnit(descriptor: KvUnitDescriptor, dir: string, st
   }
 }
 
-/**
- * Read one declared table's record documents into `records`.
- */
+/** Bound outstanding file descriptors and temporary buffers per table. */
+const RECORD_BATCH_SIZE = 32
+/** Callback reads avoid the per-file FileHandle overhead on large tables. */
+const readDocument = promisify(readFileCallback)
+
+/** Read each batch concurrently and insert records in directory order. */
 async function loadTableRecords(records: Map<string, unknown>, versions: readonly number[], dir: string): Promise<void> {
   const files = await readdir(dir, { withFileTypes: true })
-  const loaded = await Promise.all(files.map(async (file) => {
-    if (!file.name.endsWith('.json')) return
-    const key = file.name.slice(0, -'.json'.length)
-    if (!SAFE_KEY_RE.test(key)) return
-    const record = await readRecord(join(dir, file.name), versions)
-    if (record !== undefined) return [key, record] as const
-  }))
-  for (const record of loaded) {
-    if (record !== undefined) records.set(...record)
+  for (let start = 0; start < files.length; start += RECORD_BATCH_SIZE) {
+    const batch = files.slice(start, start + RECORD_BATCH_SIZE)
+    const loaded = await Promise.all(batch.map(async (file) => {
+      if (!file.name.endsWith('.json')) return
+      const key = file.name.slice(0, -'.json'.length)
+      if (!SAFE_KEY_RE.test(key)) return
+      const record = await readRecord(join(dir, file.name), versions)
+      if (record !== undefined) return [key, record] as const
+    }))
+    for (const record of loaded) {
+      if (record !== undefined) records.set(...record)
+    }
   }
 }
 
 /** Read one record document; a foreign (unreadable or stale) one reads as absent. */
 async function readRecord(path: string, versions: readonly number[]): Promise<unknown> {
   try {
-    return parseRecord(await readFile(path, 'utf8'), versions)
+    return parseRecord(await readDocument(path, 'utf8'), versions)
   } catch {
     return undefined
   }

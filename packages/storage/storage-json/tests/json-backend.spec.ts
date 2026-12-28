@@ -277,6 +277,19 @@ describe('per-record layout', () => {
     await backend.close()
   })
 
+  it('loads all valid records across batches including a partial final batch', async () => {
+    const root = await freshRoot()
+    const backend = new JsonStorageBackend(root)
+    onTestFinished(() => backend.close())
+    await mkdir(join(root, 'recs', 't'), { recursive: true })
+    const entries = Array.from({ length: 65 }, (_, i) => [`key-${i}`, i] as const)
+    await Promise.all(entries.map(([key, record]) =>
+      writeFile(recordPath(root, key), JSON.stringify({ version: 2, record }))))
+    await writeFile(recordPath(root, 'broken'), '{')
+    const unit = await backend.kv.open(descriptor)
+    expect(await unit.loadAll()).toEqual({ tables: { t: Object.fromEntries(entries) }, global: null })
+  })
+
   it('reads indented documents written by earlier releases', async () => {
     const root = await freshRoot()
     const backend = new JsonStorageBackend(root)
