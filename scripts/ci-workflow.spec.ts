@@ -30,7 +30,8 @@ function expectCoverageShardTimingRestore(lanes: Record<string, unknown>[], pref
 
 describe('CI workflow', () => {
   it('requires successful Linux build and compatibility jobs only for Lify dev PRs', () => {
-    const job = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'lify-dev-checks-passed')
+    const ci = loadWorkflow('.github/workflows/ci.yml')
+    const job = workflowJob(ci, 'lify-dev-checks-passed')
     expect(job.needs).toEqual(['node-24', 'node-24-lint', 'node-24-build', 'node-24-typecheck-cross-check', 'node-compat'])
     const github = { repository: 'HarryChen0506/lify-desktop', event_name: 'pull_request', base_ref: 'dev' }
     const applies = (overrides: Partial<typeof github>) =>
@@ -39,7 +40,7 @@ describe('CI workflow', () => {
     expect(applies({ base_ref: 'main' })).toBe(false)
     expect(applies({ repository: 'deepseek-ai/deepseek-harness' })).toBe(false)
     expect(applies({ event_name: 'push' })).toBe(false)
-    expect(job.steps).toMatchObject([{ run: expect.stringContaining('all(.[]; .result == "success")') }])
+    expect(workflowStepsForTest(ci, 'lify-dev-checks-passed')[0]?.run).toContain('all(.[]; .result == "success")')
   })
 
   it('uses standard macOS Sequoia runners for the Lify publisher and native checks', () => {

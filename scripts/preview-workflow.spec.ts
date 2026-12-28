@@ -138,12 +138,16 @@ it('builds the Lify preview for its integration and release branches without pri
   expect(job.if).toBe("github.repository == 'HarryChen0506/lify-desktop'")
   expect(job['runs-on']).toBe('ubuntu-24.04')
   expect(job.needs).toBeUndefined()
-  expect(job.steps.filter(step => step.run?.startsWith('pnpm'))).toMatchObject([
+  const commands = job.steps.filter(step => step.run?.startsWith('pnpm'))
+  expect(commands[2]?.run).toMatch(/^pnpm exec vitest run apps[/]desktop.*sandbox-policy.*session-persistence-jsonl/)
+  expect(commands[3]?.run).toContain('playwright install --with-deps chromium')
+  expect(commands[4]?.run).toMatch(/^pnpm run test:web:built .*home-greeting.*icon-skin.*lifecycle-chrome.*browser-device-profiles/)
+  expect(commands).toMatchObject([
     { run: 'pnpm install --frozen-lockfile' },
     { run: 'pnpm run build' },
-    { if: "github.base_ref == 'dev'", run: expect.stringMatching(/^pnpm exec vitest run apps[/]desktop.*sandbox-policy.*session-persistence-jsonl/) },
-    { if: "github.base_ref == 'dev'", run: expect.stringContaining('playwright install --with-deps chromium') },
-    { if: "github.base_ref == 'dev'", run: expect.stringMatching(/^pnpm run test:web:built .*home-greeting.*icon-skin.*lifecycle-chrome.*browser-device-profiles/) },
+    { if: "github.base_ref == 'dev'" },
+    { if: "github.base_ref == 'dev'" },
+    { if: "github.base_ref == 'dev'", env: { DSH_SNAPSHOT: 'replay' } },
     { run: 'pnpm --filter @deepseek-ai/dsh-web-frontend run build:preview' },
     { run: preview.steps.find(step => step.name === 'Render the snapshot diff page')?.run },
   ])
