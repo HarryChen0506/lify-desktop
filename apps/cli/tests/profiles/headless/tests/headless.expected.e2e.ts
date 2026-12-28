@@ -111,7 +111,8 @@ async function deepseekDefaultsServer(
       requests.push(JSON.parse(body) as JsonObject)
       paths.push(request.url ?? '')
       response.writeHead(200, { 'content-type': 'text/event-stream' })
-      let keepAlives = 3
+      // The DeepSeek stream must outlast the fixture's 500 ms idle window using only comments.
+      let keepAlives = options.piAiCompatibility === true ? 3 : 10
       const write = (): void => {
         // One-shot teardown may cancel background title work after the main response.
         if (keepAlives-- > 0
