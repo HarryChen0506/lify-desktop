@@ -27,9 +27,10 @@ jobs:
   types:
     # A skipped job shows its name as written, so the name holds no matrix expression.
     name: declarations
-    # Drafts and title or body edits analyze nothing.
+    # The Lify fork has no access to the upstream check action.
     if: >-
-      !github.event.pull_request.draft
+      github.repository != 'HarryChen0506/lify-desktop'
+      && !github.event.pull_request.draft
       && (github.event.action != 'edited' || github.event.changes.base.ref.from != null)
     # The repository typecheck is too slow for the 2-vCPU hosted runner.
     runs-on: >-

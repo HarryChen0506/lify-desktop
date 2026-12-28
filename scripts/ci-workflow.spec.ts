@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 function evaluateRunsOn(selector: unknown, context: Record<string, unknown>): unknown {
   if (typeof selector !== 'string') throw new TypeError('Runner selector must be a string')
-  return runInNewContext(selector.trim().slice(3, -2), context, { timeout: 1000 })
+  return runInNewContext(selector.trim().slice(3, -2), { github: {}, ...context }, { timeout: 1000 })
 }
 
 const root = resolve(import.meta.dirname, '..')
@@ -29,6 +29,82 @@ function expectCoverageShardTimingRestore(lanes: Record<string, unknown>[], pref
 }
 
 describe('CI workflow', () => {
+  it('uses standard macOS Sequoia runners for the Lify publisher and native checks', () => {
+    const lify = { github: { repository: 'HarryChen0506/lify-desktop' }, vars: {} }
+    const upstream = { github: { repository: 'deepseek-ai/deepseek-harness' }, vars: {} }
+    const publisher = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'publisher-isolated')['runs-on']
+    expect(evaluateRunsOn(publisher, { ...lify, matrix: { os: 'macos' } })).toBe('macos-15-intel')
+    expect(evaluateRunsOn(publisher, { ...upstream, matrix: { os: 'macos' } })).toBe('macos-latest')
+    expect(evaluateRunsOn(publisher, { ...lify, matrix: { os: 'linux' } })).toBe('ubuntu-latest')
+
+    const native = workflowJob(loadWorkflow('.github/workflows/node-addon-system.yml'), 'native')['runs-on']
+    const appleSilicon = { platform: 'darwin-arm64', runner: 'macos-latest' }
+    expect(evaluateRunsOn(native, { ...lify, matrix: appleSilicon })).toBe('macos-15')
+    expect(evaluateRunsOn(native, { ...upstream, matrix: appleSilicon })).toBe('macos-latest')
+    expect(evaluateRunsOn(native, { ...lify, matrix: { platform: 'darwin-x64', runner: 'macos-15-intel' } }))
+      .toBe('macos-15-intel')
+  })
+
+  it('leaves a CPU free for subprocesses in Lify Windows coverage', () => {
+    const coverage = workflowJob(loadWorkflow('.github/workflows/ci-windows.yml'), 'windows-coverage')
+    if (!isRecord(coverage.env)) throw new TypeError('Windows coverage must define its worker budget in env')
+    const selector = coverage.env.DSH_COVERAGE_MAX_WORKERS
+    expect(evaluateRunsOn(selector, { github: { repository: 'HarryChen0506/lify-desktop' }, vars: {} })).toBe('3')
+    expect(evaluateRunsOn(selector, { github: { repository: 'deepseek-ai/deepseek-harness' }, vars: {} })).toBe('')
+
+    const selfHosted = {
+      github: { repository: 'HarryChen0506/lify-desktop', event: { pull_request: { user: { login: 'contributor' } } } },
+      vars: { DSH_CI_FAILOVER_WINDOWS: 'selfhosted' },
+    }
+    expect(evaluateRunsOn(coverage.env.DSH_COVERAGE_PARTITIONS, selfHosted)).toBe('')
+    const upstream = { ...selfHosted, github: { ...selfHosted.github, repository: 'deepseek-ai/deepseek-harness' } }
+    expect(evaluateRunsOn(selector, upstream)).toBe('6')
+    expect(evaluateRunsOn(coverage.env.DSH_COVERAGE_PARTITIONS, upstream)).toBe('4')
+  })
+
+  it.each([
+    ['issue-policy', 'policy'],
+    ['issue-lifecycle', 'lifecycle'],
+    ['review-workbench', 'select'],
+    ['plugin-compat', 'types'],
+  ])('skips %s on Lify while keeping the upstream job eligible', (workflowName, jobName) => {
+    const workflow = loadWorkflow(`.github/workflows/${workflowName}.yml`)
+    const condition = workflowJob(workflow, jobName).if
+    if (typeof condition !== 'string') throw new TypeError(`${jobName} must define a job condition`)
+    for (const [repository, eligible] of [
+      ['HarryChen0506/lify-desktop', false],
+      ['deepseek-harness/deepseek-harness', true],
+    ] as const) {
+      const github = { repository, event_name: 'pull_request', event: { action: 'opened', pull_request: { draft: false } } }
+      expect(runInNewContext(condition, { github, vars: {} }, { timeout: 1000 })).toBe(eligible)
+    }
+  })
+
+  it.each([
+    ['ci', 'ubuntu-24.04', [
+      'node-24', 'node-24-coverage', 'node-24-coverage-report', 'node-24-lint', 'node-24-build',
+      'node-24-typecheck-cross-check', 'node-24-consumers', 'node-24-web-snapshot',
+    ]],
+    ['ci-windows', 'windows-2025', [
+      'windows-publisher', 'windows-build', 'windows-coverage', 'windows-coverage-report', 'windows-native-tests',
+    ]],
+  ] as const)('schedules Lify %s workers on %s', (workflowName, runner, jobs) => {
+    const workflow = loadWorkflow(`.github/workflows/${workflowName}.yml`)
+    for (const job of jobs) {
+      const selector = workflowJob(workflow, job)['runs-on']
+      for (const mode of ['', 'blacksmith', 'selfhosted']) {
+        expect(evaluateRunsOn(selector, {
+          github: {
+            repository: 'HarryChen0506/lify-desktop',
+            event: { pull_request: { user: { login: 'maintainer' } } },
+          },
+          vars: { DSH_CI_FAILOVER_LINUX: mode, DSH_CI_FAILOVER_WINDOWS: mode },
+          fromJSON: JSON.parse,
+        }), `${job}: ${mode || 'default'}`).toBe(runner)
+      }
+    }
+  })
+
   it('keeps at most twenty-one worker jobs active across PR workflows while Python runtime targets follow the SDK suite', () => {
     const ci = loadWorkflow('.github/workflows/ci.yml')
     const ciWindows = loadWorkflow('.github/workflows/ci-windows.yml')
@@ -728,7 +804,6 @@ describe('CI workflow', () => {
     expect(windowsCoverage.strategy).toEqual({ 'fail-fast': false, matrix: { shard: [1, 2] } })
     expect(windowsCoverage.env).toMatchObject({
       DSH_COVERAGE_SHARD: '${{ matrix.shard }}/2',
-      DSH_COVERAGE_PARTITIONS: "${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '4' || '' }}",
     })
     const coverageSteps = windowsCoverage.steps as unknown[]
     const coverageCommands = coverageSteps.filter((step): step is Record<string, unknown> & { run: string } => (
@@ -2530,7 +2605,7 @@ describe('Plugin compatibility workflows', () => {
     const types = workflowJob(analysis, 'types')
     expect(types).toMatchObject({
       'name': 'declarations',
-      'if': "!github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base.ref.from != null)",
+      'if': "github.repository != 'HarryChen0506/lify-desktop' && !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base.ref.from != null)",
       'timeout-minutes': 30,
       'strategy': { 'fail-fast': false, 'matrix': { side: ['before', 'after'] } },
     })
@@ -2668,7 +2743,7 @@ describe('Issue lifecycle workflow', () => {
     expect(preflightStep?.run).toContain('if [ -f .github/issue-management/selective-preflight.json ]; then')
     expect(preflightStep?.run).toContain('node .github/issue-management/policy.mjs pr-preflight')
     expect(preflightStep?.if).toBeUndefined()
-    expect(policyJob.if).toBeUndefined()
+    expect(policyJob.if).toBe("github.repository != 'HarryChen0506/lify-desktop'")
     expect(validateStep?.if).toBe("${{ steps.preflight.outputs.legacy-automated != 'true' }}")
 
     expect(tokenStep).toMatchObject({
