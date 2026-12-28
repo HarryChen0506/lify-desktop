@@ -154,7 +154,7 @@ export const WEB_FIXTURE_TIME = Date.parse('2026-01-15T12:00:00+08:00')
 export const PLUGIN_TOGGLE_SETTLE_MS = 10_000
 
 /**
- * Pin the Host clock to the shared fixture day for one scenario suite.
+ * Pin the Host clock to a fixture day for one scenario suite.
  *
  * A rendered message clock gains a `clock.md` / `clock.ymd` date prefix as soon
  * as the message's local day differs from the renderer's, so a scenario whose
@@ -165,16 +165,17 @@ export const PLUGIN_TOGGLE_SETTLE_MS = 10_000
  *
  * The pinned clock advances with real elapsed time, so turn deadlines, session
  * ordering, and durations keep running.
+ * @param fixtureTime - starting instant for the Host calendar, defaulting to the shared fixture day.
  * @returns the installed `Date.now` spy, restored by the caller in teardown.
  */
-export function pinHostClock(): MockInstance<typeof Date.now> {
+export function pinHostClock(fixtureTime = WEB_FIXTURE_TIME): MockInstance<typeof Date.now> {
   const startedAt = performance.now()
   return vi.spyOn(Date, 'now').mockImplementation(() =>
-    WEB_FIXTURE_TIME + Math.floor(performance.now() - startedAt))
+    fixtureTime + Math.floor(performance.now() - startedAt))
 }
 
 /**
- * Pin a scenario page's calendar to the shared fixture day, advancing with real
+ * Pin a scenario page's calendar to a fixture day, advancing with real
  * time. Pair it with {@link pinHostClock} for a scenario that stamps its own
  * message times, and with `seedSession`'s `createdAt` for a seeded one.
  *
@@ -189,10 +190,11 @@ export function pinHostClock(): MockInstance<typeof Date.now> {
  * override is installed for every later document and on the current one, and
  * stays until the page closes.
  * @param page - page whose calendar is pinned.
+ * @param fixtureTime - starting instant for the page calendar, defaulting to the shared fixture day.
  */
-export async function pinBrowserClock(page: Page): Promise<void> {
+export async function pinBrowserClock(page: Page, fixtureTime = WEB_FIXTURE_TIME): Promise<void> {
   // The worker's `new Date()` keeps the real clock even when `Date.now` is pinned.
-  const offset = WEB_FIXTURE_TIME - new Date().getTime()
+  const offset = fixtureTime - new Date().getTime()
   const install = (offset: number): void => {
     const NativeDate = Date
     const now = (): number => NativeDate.now() + offset

@@ -14,7 +14,7 @@ pnpm --filter @deepseek-ai/dsh-web-frontend exec playwright install --with-deps 
 
 普通场景以没有已登记 Workspace 或 Session、但持久化标记记录默认 Workspace 已被删除的状态启动，使显式文件夹选择场景自行决定 cwd。`launchWebScaffold({ firstUse: true })` 保留初始化资格，供启动场景使用。
 
-当天消息的 golden 使用共享的 `WEB_FIXTURE_TIME`：预置会话将它传为 `createdAt`，并通过 `pinBrowserClock` 固定浏览器日期；提交实时消息的场景还使用 `pinHostClock`，在清理后恢复。固定后的时钟随真实耗时前进，保留原生定时器，因此跨午夜不会改变场景的日期标签。
+当天消息的 golden 默认使用共享的 `WEB_FIXTURE_TIME`：预置会话将它传为 `createdAt`，并通过 `pinBrowserClock` 固定浏览器日期；提交实时消息的场景还使用 `pinHostClock`，在清理后恢复。[会话回放恢复](session-replay-reload.e2e.ts)将两个时钟固定到上海时区下一个正午，使登录 Cookie 的到期时间按系统时钟计算也仍在未来。固定后的时钟随真实耗时前进，保留原生定时器，因此跨午夜不会改变场景的日期标签。
 
 在为 ARIA 快照渲染 Forge 评审评论前，使用固定的 fixture 日期，并调用 `await page.clock.setFixedTime(fixedTime)` 固定浏览器时钟。将同一个毫秒级 Unix 时间戳以 `{ fixedTime }` 传给 `captureStableAria`。如果捕获区域内有可见的评审评论，但没有按上述方式固定时钟，该 helper 会拒绝捕获快照，确保回放和刷新时的相对时间标签保持一致。
 

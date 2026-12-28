@@ -14,7 +14,7 @@ On Linux, `--with-deps` installs dependencies through the system package manager
 
 Ordinary scenarios begin with no registered Workspace or Session and a durable marker recording a removed default Workspace, so explicit folder-selection scenarios retain control of their cwd. `launchWebScaffold({ firstUse: true })` leaves initialization eligible for startup scenarios.
 
-Same-day message goldens use the shared `WEB_FIXTURE_TIME`: seeded transcripts pass it as `createdAt` and pin the browser calendar with `pinBrowserClock`; scenarios that submit live messages also use `pinHostClock` and restore it after teardown. These clocks advance with real elapsed time while keeping native timers intact, so midnight does not change a scenario's date labels.
+Same-day message goldens default to the shared `WEB_FIXTURE_TIME`: seeded transcripts pass it as `createdAt` and pin the browser calendar with `pinBrowserClock`; scenarios that submit live messages also use `pinHostClock` and restore it after teardown. [Session replay recovery](session-replay-reload.e2e.ts) pins both calendars to the next Shanghai noon so that login cookies also expire in the future on the system clock. These clocks advance with real elapsed time while keeping native timers intact, so midnight does not change a scenario's date labels.
 
 Before rendering a Forge review comment for an ARIA snapshot, use fixed fixture dates and set the browser clock with `await page.clock.setFixedTime(fixedTime)`. Pass the same epoch milliseconds as `{ fixedTime }` to `captureStableAria`. The helper rejects captures of visible review comments without that clock so their age labels stay exact in replay and refresh.
 

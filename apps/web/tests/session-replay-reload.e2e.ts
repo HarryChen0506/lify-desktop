@@ -7,14 +7,21 @@ import {
   acknowledgeReloadConnectionLoss, captureExpandedTurnProcessAria, compareOrRefreshGolden, fixtureUserPrompts,
   launchWebScaffold, selectedSessionFixture, watchConsole, webSnapshotMode,
 } from './scaffold.ts'
-import { connectFreshWorkspace, newEnglishPage, saveFailureShot } from './support.ts'
+import {
+  connectFreshWorkspace, newEnglishPage, pinBrowserClock, pinHostClock, saveFailureShot, WEB_FIXTURE_TIME,
+} from './support.ts'
 
 const FIXTURE = fileURLToPath(new URL('../../../snapshots/web/fresh-round-trip/session.v3.jsonl', import.meta.url))
 const UI_EXPECTED = fileURLToPath(new URL('../../../snapshots/web/fresh-round-trip/ui-expanded.expected.md', import.meta.url))
+const DAY_MS = 24 * 60 * 60 * 1000
 
 describe.skipIf(webSnapshotMode() === 'record')('web session replay', () => {
   it.each([{ name: 'Chromium', engine: chromium }, { name: 'WebKit', engine: webkit }])(
     '$name restores an active stream, a completed turn, and a reopened session', async ({ engine }) => {
+      // Start at the next Shanghai noon so the server clock stays on one day and issued cookies expire in the future.
+      const fixtureTime = WEB_FIXTURE_TIME + (Math.floor((Date.now() - WEB_FIXTURE_TIME) / DAY_MS) + 1) * DAY_MS
+      const hostClock = pinHostClock(fixtureTime)
+      onTestFinished(() => { hostClock.mockRestore() })
       const scaffold = await launchWebScaffold({ replayFixture: FIXTURE, compareReplaySession: 'read-only' })
       onTestFinished(() => scaffold.close())
       const release = Promise.withResolvers<undefined>()
@@ -39,6 +46,7 @@ describe.skipIf(webSnapshotMode() === 'record')('web session replay', () => {
       const tripwire = watchConsole(page)
       await page.goto(scaffold.authenticatedUrl)
       await connectFreshWorkspace(page, scaffold.workspaceCwd)
+      await pinBrowserClock(page, fixtureTime)
       const prompts = fixtureUserPrompts(await readFile(await selectedSessionFixture(FIXTURE), 'utf8'))
       expect(prompts).toHaveLength(1)
       const input = page.locator('[data-composer-input][contenteditable="true"]').first()
