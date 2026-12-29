@@ -1,4 +1,4 @@
-# Lify Desktop 上游同步指南
+# Lify 上游同步指南
 
 平时在 `dev` 开发，`master` 只用来同步上游，`main` 留给稳定发布。下面以同步分支 `sync/upstream` 为例。
 

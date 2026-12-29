@@ -372,6 +372,8 @@ const STOP_GRACE_MS = 6_000
  * @param command - executable, resolved from the workspace bins when `local` is set.
  * @param args - command arguments.
  * @param local - whether to resolve `command` from the workspace's installed bins.
+ * @param cwd - stage working directory.
+ * @param env - stage environment.
  */
 function spawnStage(
   supervisor: StageSupervisor,
@@ -379,9 +381,11 @@ function spawnStage(
   command: string,
   args: readonly string[],
   local: boolean,
+  cwd = repoRoot,
+  env = process.env,
 ): void {
   const child = execa(command, [...args], {
-    cwd: repoRoot,
+    cwd, env,
     stdio: 'inherit',
     preferLocal: local,
     reject: false,
@@ -416,6 +420,24 @@ if (isMain) {
     console.error('dev-web: usage: pnpm run dev:web [--skip-build] [--no-serve] [--poll[=ms]] [--isolate <entry-id>[:mode]]... [dsh web arguments]')
     process.exit(1)
   }
+  await runClientWatch(options)
+}
+
+/** An optional native client sharing the Web build watchers. */
+interface DesktopLaunch {
+  readonly command: string
+  readonly args: readonly string[]
+  readonly cwd: string
+  readonly env: NodeJS.ProcessEnv
+}
+
+/**
+ * Supervise the shared client watchers until interrupted or the native app exits.
+ * @param options - Client build and Web server options.
+ * @param desktop - Native client command when the desktop launcher owns the session.
+ * @returns Never resolves. The supervisor exits after teardown.
+ */
+export async function runClientWatch(options: DevWebArguments, desktop?: DesktopLaunch): Promise<never> {
   // Resolved once: the type stage starts this compiler, and the build stage inherits its name.
   const compiler = resolveCommandCompiler()
   const typeProgram = compilerDisplayCommand(compiler, `-b ${CLIENT_TYPE_PROGRAM}`)
@@ -433,6 +455,10 @@ if (isMain) {
     shutdown.resolve(code)
   }
   const supervisor = new StageSupervisor((stage, code) => {
+    if (stage === 'Electron' && code === 0) {
+      requestShutdown(0, 'SIGTERM')
+      return
+    }
     console.error(`dev-web: ${stage} exited (code ${String(code)}); stopping the other stages`)
     requestShutdown(1, 'SIGTERM')
   })
@@ -482,12 +508,24 @@ if (isMain) {
   // first build reads current lib bundles rather than whatever the last full
   // build left. Its own watch then covers later lib rewrites — those files are
   // in its module graph.
-  const bundles = await watchClientPlugins(repoRoot, [...pluginDirs, ...libraryDirs], options.pollInterval)
+  // A failed initial bundle may never report readiness. Keep shutdown responsive during startup.
+  const bundles = await Promise.race([
+    watchClientPlugins(repoRoot, [...pluginDirs, ...libraryDirs], options.pollInterval),
+    shutdown.promise.then(() => []),
+  ])
   if (!shutdownRequested()) {
     // Through the shell's own `watch` script rather than vite's API: vite is not a
     // repository-root dependency, and the vite root is its working directory,
     // from which it resolves `public/` and `dist/`.
-    spawnStage(supervisor, 'vite build --watch', 'pnpm', ['--filter', SHELL_PACKAGE, 'run', 'watch'], false)
+    if (desktop) {
+      const web = join(repoRoot, 'apps/web')
+      spawnStage(supervisor, 'vite build --watch', process.execPath,
+        [join(web, 'node_modules/vite/bin/vite.js'), 'build', '--watch', '--no-emptyOutDir'], false, web)
+      spawnStage(supervisor, 'welcome', process.execPath, ['--import', 'tsx/esm', 'apps/desktop/scripts/build-welcome.ts'], false)
+      spawnStage(supervisor, 'Electron', desktop.command, desktop.args, false, desktop.cwd, desktop.env)
+    } else {
+      spawnStage(supervisor, 'vite build --watch', 'pnpm', ['--filter', SHELL_PACKAGE, 'run', 'watch'], false)
+    }
     // The same launch vector as the root `dsh` script, so the served Host runs
     // from source exactly as `pnpm dsh web` would.
     if (options.serve) {

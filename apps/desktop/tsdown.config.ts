@@ -1,8 +1,7 @@
 import { defineConfig } from 'tsdown'
-import { build } from 'vite'
+import { buildWelcome } from './scripts/build-welcome.ts'
 import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import { repositoryClientBuildEnvironment, resolveClientBuildEnvironment } from '../../scripts/client-build-environment.ts'
 import { packagedImportsPlugin } from './scripts/desktop-bundle-imports.mjs'
 
@@ -58,35 +57,7 @@ export default defineConfig([
     plugins: [packagedImportsPlugin(mainProcessImports)],
     define: clientVersionDefine,
     onSuccess: async () => {
-      await build({
-        configFile: false,
-        plugins: [{
-          name: 'desktop-shell-assets',
-          async generateBundle() {
-            for (const name of ['design-platform.css', 'brand-font.css', 'montserrat-regular.woff2', 'montserrat-light.woff2', 'montserrat-medium.woff2', 'Montserrat-OFL.txt']) {
-              this.emitFile({
-                type: 'asset',
-                fileName: name,
-                source: await readFile(new URL(`../../packages/client/ui-theme/src/styles/${name}`, import.meta.url)),
-              })
-            }
-          },
-        }],
-        root: fileURLToPath(new URL('.', import.meta.url)),
-        esbuild: { jsx: 'automatic' },
-        define: { 'process.env.NODE_ENV': JSON.stringify('production') },
-        build: {
-          outDir: 'lib/welcome',
-          emptyOutDir: true,
-          lib: {
-            entry: 'src/client/welcome.tsx',
-            formats: ['iife'],
-            name: 'DesktopWelcome',
-            fileName: () => 'welcome.js',
-            cssFileName: 'welcome',
-          },
-        },
-      })
+      await buildWelcome(false)
     },
     outDir: 'lib',
     format: ['esm'],

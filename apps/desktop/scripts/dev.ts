@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util'
 import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
 import type { DesktopRelease } from '../src/release.ts'
 import { developmentRuntimeDirectory, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
+import { resolveLifyDevelopment } from './lify-development.ts'
 import { prepareDevelopmentProject } from './development-project.ts'
 import { prepareDevelopmentApp } from './development-app.ts'
 import { prepareDevelopmentState } from './development-state.ts'
@@ -59,14 +60,14 @@ async function runPackageScript(script: string, cwd: string): Promise<void> {
   await run(process.execPath, [packageManager, 'run', script], cwd)
 }
 
-async function launchElectron(): Promise<void> {
+async function launchElectron(development: ReturnType<typeof resolveLifyDevelopment>, watch: boolean): Promise<void> {
+  const { environment: target, root: dataDirectory } = development
   const require = createRequire(import.meta.url)
   const electron: unknown = require('electron')
   if (typeof electron !== 'string') throw new Error('desktop development: electron executable is unavailable')
-  const mainPort = debugPort('DSH_DESKTOP_MAIN_INSPECT_PORT', 9229)
-  const rendererPort = debugPort('DSH_DESKTOP_RENDERER_DEBUG_PORT', 9222)
-  const hostPort = debugPort('DSH_DESKTOP_HOST_INSPECT_PORT', 9230)
-  const dataDirectory = join(homedir(), '.lify-desktop-dev')
+  const mainPort = debugPort('DSH_DESKTOP_MAIN_INSPECT_PORT', target === 'test' ? 9329 : 9229)
+  const rendererPort = debugPort('DSH_DESKTOP_RENDERER_DEBUG_PORT', target === 'test' ? 9322 : 9222)
+  const hostPort = debugPort('DSH_DESKTOP_HOST_INSPECT_PORT', target === 'test' ? 9330 : 9230)
   const { home, userData } = prepareDevelopmentState(APP_ROOT, {
     DSH_HOME: join(dataDirectory, 'harness-home'),
     DSH_DESKTOP_USER_DATA_DIR: join(dataDirectory, 'electron-user-data'),
@@ -75,6 +76,7 @@ async function launchElectron(): Promise<void> {
   const primaryRuntimeDir = process.env.DSH_DESKTOP_PRIMARY_RUNTIME_DIR ?? developmentRuntimeDirectory()
   const environment: NodeJS.ProcessEnv = {
     ...process.env,
+    LIFY_ENV: target,
     DSH_HOME: home,
     DSH_AGENTS_HOME: agentsHome,
     DSH_DESKTOP_PRIMARY_RUNTIME_DIR: primaryRuntimeDir,
@@ -86,25 +88,40 @@ async function launchElectron(): Promise<void> {
   console.log(`desktop development: DSH_AGENTS_HOME=${agentsHome}`)
   console.log(`desktop development: userData=${userData}`)
   console.log(`desktop development: inspectors main=${String(mainPort)}, renderer=${String(rendererPort)}, host=${String(hostPort)}`)
+  async function start(command: string, args: readonly string[]) {
+    if (!watch) return run(command, args, APP_ROOT, environment)
+    const { runClientWatch, parseDevWebArguments } = await import('../../../scripts/dev-web.ts')
+    return runClientWatch(parseDevWebArguments(['--no-serve', '--skip-build', '--poll']), {
+      command, args, cwd: APP_ROOT, env: { ...environment, LIFY_WATCH: '1' },
+    })
+  }
   if (process.platform === 'darwin') {
     const executable = prepareDevelopmentApp({
-      electron, appRoot: APP_ROOT, directory: DEVELOPMENT_ROOT, home, agentsHome, userData, primaryRuntimeDir,
+      target, electron, appRoot: APP_ROOT, directory: DEVELOPMENT_ROOT, home, agentsHome, userData, primaryRuntimeDir,
       mainPort, rendererPort, hostPort, openDevtools: environment.DSH_DESKTOP_OPEN_DEVTOOLS!,
     })
-    await run(executable, [], APP_ROOT, environment)
+    await start(executable, [])
     return
   }
-  await run(electron, [
+  await start(electron, [
     `--inspect=127.0.0.1:${String(mainPort)}`,
     `--remote-debugging-port=${String(rendererPort)}`,
     `--user-data-dir=${userData}`,
     APP_ROOT,
-  ], APP_ROOT, environment)
+  ])
 }
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: { 'skip-build': { type: 'boolean', default: false } } })
-  if (!values['skip-build']) {
+  const { values } = parseArgs({ options: { watch: { type: 'boolean', default: false }, 'skip-build': { type: 'boolean', default: false } } })
+  const development = resolveLifyDevelopment(process.env.LIFY_ENV, homedir())
+  console.log(`Lify: local environment=${development.environment}, data=${development.root}`)
+  if (development.legacy) console.warn('Lify: retaining ~/.lify-desktop-dev for existing data. See lify-docs/engineering/development.md before migrating.')
+  const warm = values.watch && existsSync(join(REPOSITORY_ROOT, 'apps/desktop-host/lib/index.js'))
+    && existsSync(join(REPOSITORY_ROOT, 'apps/web/dist/index.html'))
+  if (warm && !values['skip-build']) {
+    console.log('Lify: reusing Host and native artifacts, rebuilding the desktop shell')
+    await runPackageScript('build', APP_ROOT)
+  } else if (!values['skip-build']) {
     await runPackageScript('build:artifacts', REPOSITORY_ROOT)
     await runPackageScript('build', APP_ROOT)
     // Without a C++ toolchain, development uses the consumers' unavailable-addon fallbacks.
@@ -147,7 +164,7 @@ async function main(): Promise<void> {
     target: resolveDesktopBuildTarget(),
   })
   await preparePrimaryRuntime()
-  await launchElectron()
+  await launchElectron(development, values.watch)
 }
 
 await main().catch((error: unknown) => {

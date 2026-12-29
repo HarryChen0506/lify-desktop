@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 
 /** Workspace and runtime settings captured for Launch Services cold starts. */
 export interface DevelopmentAppOptions {
+  readonly target: 'dev' | 'test'
   readonly electron: string
   readonly appRoot: string
   readonly directory: string
@@ -28,18 +29,19 @@ function quote(value: string): string { return `'${value.replaceAll("'", "'\\''"
  */
 export function prepareDevelopmentApp(options: DevelopmentAppOptions): string {
   const source = dirname(dirname(dirname(options.electron)))
-  const bundle = join(options.directory, 'Harness Dev.app')
+  const name = options.target === 'test' ? 'Lify Test' : 'Lify Dev'
+  const bundle = join(options.directory, `${name}.app`)
   const executable = join(bundle, 'Contents', 'MacOS', 'HarnessDev')
   const stamp = join(bundle, 'Contents', 'Resources', 'dsh-development.json')
   const icon = readFileSync(join(options.appRoot, 'resources', 'icon-macos.icns'))
   const launcher = developmentLauncher(options, bundle)
   const values = {
-    CFBundleIdentifier: `com.deepseek.harness.dev.${createHash('sha256').update(options.appRoot).digest('hex').slice(0, 12)}`,
-    CFBundleName: 'Lify Desktop',
-    CFBundleDisplayName: 'Lify Desktop',
+    CFBundleIdentifier: `com.deepseek.harness.${options.target}.${createHash('sha256').update(options.appRoot).digest('hex').slice(0, 12)}`,
+    CFBundleName: name,
+    CFBundleDisplayName: name,
     CFBundleExecutable: 'HarnessDev',
     CFBundleIconFile: 'Lify.icns',
-    CFBundleURLTypes: [{ CFBundleURLName: 'Lify Desktop', CFBundleURLSchemes: ['dsh'], CFBundleTypeRole: 'Viewer' }],
+    CFBundleURLTypes: options.target === 'test' ? [] : [{ CFBundleURLName: name, CFBundleURLSchemes: ['dsh'], CFBundleTypeRole: 'Viewer' }],
   }
   const identity = JSON.stringify({ ...options, launcher, plist: readFileSync(join(source, 'Contents', 'Info.plist'), 'utf8'),
     values, icon: createHash('sha256').update(icon).digest('hex') })
@@ -69,7 +71,8 @@ export function developmentLauncher(options: DevelopmentAppOptions, bundle: stri
   const environment = {
     DSH_HOME: options.home,
     DSH_AGENTS_HOME: options.agentsHome,
-    DSH_DESKTOP_DEV_APP: '1',
+    LIFY_ENV: options.target,
+    DSH_DESKTOP_DEV_APP: options.target === 'test' ? '0' : '1',
     DSH_DESKTOP_PRIMARY_RUNTIME_DIR: options.primaryRuntimeDir,
     DSH_DESKTOP_HOST_INSPECT_PORT: String(options.hostPort),
     DSH_DESKTOP_OPEN_DEVTOOLS: options.openDevtools,

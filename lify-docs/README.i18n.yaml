@@ -1,0 +1,13 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write lify-docs/README.md
+/lify-documentation:
+  en: dde4ab11ba77c137
+  zh: 425187e123adc668
+/lify-documentation/documentation-index:
+  en: 4d94a7c1522183aa
+  zh: bb9444cb9fa5fae1
+/lify-documentation/adding-and-maintaining-documents:
+  en: bd9a634f331eda61
+  zh: ae91ba1f78228c57

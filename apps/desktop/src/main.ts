@@ -7,10 +7,11 @@ import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update
 import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
+import { watchFile, unwatchFile } from 'node:fs'
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { adoptMovedAppImage, installLinuxAppImageEntry } from './linux-appimage-entry.ts'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   app,
   BrowserWindow,
@@ -431,6 +432,26 @@ async function main(): Promise<void> {
   const resources = runtimeResources()
   const paths = resolveDesktopPaths()
   const development = !app.isPackaged
+  if (development && process.env.LIFY_WATCH === '1') {
+    const root = app.getAppPath()
+    const welcome = pathToFileURL(join(root, 'renderer', 'welcome.html')).href
+    const observe = (file: string, prefix: string) => {
+      const reload = () => {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.isDestroyed() && window.webContents.getURL().startsWith(prefix)) {
+            console.log(`Lify: reloading ${prefix}`)
+            window.webContents.reloadIgnoringCache()
+          }
+        }
+      }
+      watchFile(file, { interval: 300, persistent: false }, (current, previous) => {
+        if (current.isFile() && current.mtimeMs !== previous.mtimeMs) reload()
+      })
+      app.once('will-quit', () => { unwatchFile(file) })
+    }
+    observe(join(root, 'lib/welcome/.rebuilt'), welcome)
+    observe(join(root, '../web/dist/index.html'), `${SCHEME}://app/`)
+  }
   const primaryRuntime = development
     ? developmentPrimaryRuntime()
     : join(process.resourcesPath, 'runtime', 'primary-runtime')

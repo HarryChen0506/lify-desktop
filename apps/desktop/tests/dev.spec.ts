@@ -1,7 +1,15 @@
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { afterEach, expect, it, vi } from 'vitest'
 import { prepareDevelopmentApp } from '../scripts/development-app.ts'
 import { nativeBuildEnvironment } from '../scripts/native-package-builds.mjs'
+
+const watch = vi.hoisted(() => vi.fn())
+vi.mock('../../../scripts/dev-web.ts', () => ({
+  runClientWatch: watch,
+  parseDevWebArguments: (args: string[]) => args,
+}))
 
 const state = vi.hoisted(() => ({ nativeStatus: 0, helperStatus: 0 }))
 
@@ -22,6 +30,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 })
 vi.mock('node:fs', async importOriginal => ({
   ...await importOriginal<typeof import('node:fs')>(),
+  lstatSync: vi.fn(() => undefined),
   existsSync: vi.fn(() => true),
   readFileSync: vi.fn(() => JSON.stringify({ version: '1.0.0' })),
 }))
@@ -35,14 +44,15 @@ const helperBuild = [expect.stringMatching(/packages[\\/]computer-use[\\/]app-ca
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); state.nativeStatus = 0; state.helperStatus = 0 })
 
-async function develop(platform: 'darwin' | 'win32', skipBuild = false) {
+async function develop(platform: 'darwin' | 'win32', skipBuild = false, target?: string, watching = false) {
   const host = process
   const argv = host.argv
   // Node's parseArgs reads the native process object, not the stubbed global.
-  host.argv = ['node', 'dev.ts', ...(skipBuild ? ['--skip-build'] : [])]
+  host.argv = ['node', 'dev.ts', ...(skipBuild ? ['--skip-build'] : []), ...(watching ? ['--watch'] : [])]
   vi.stubGlobal('process', {
     ...host, platform, arch: 'x64', exitCode: undefined,
-    env: { ...process.env, npm_execpath: 'fixture-pnpm.cjs' },
+    env: { ...process.env, LIFY_ENV: target, DSH_DESKTOP_MAIN_INSPECT_PORT: undefined,
+      DSH_DESKTOP_RENDERER_DEBUG_PORT: undefined, DSH_DESKTOP_HOST_INSPECT_PORT: undefined, npm_execpath: 'fixture-pnpm.cjs' },
   })
   const log = vi.spyOn(console, 'log').mockImplementation(() => {})
   const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -104,4 +114,34 @@ it.each([
   expect(warnings[0]![0]).toContain('application capture helper not built')
   expect(warnings[0]![0]).toContain(reason)
   expect(calls.at(-1)![0]).toBe('fixture-electron')
+})
+
+it('passes the test profile and separate debugger ports to the macOS launcher', async () => {
+  await develop('darwin', true, 'test')
+  expect(prepareDevelopmentApp).toHaveBeenCalledWith(expect.objectContaining({
+    target: 'test', mainPort: 9329, rendererPort: 9322, hostPort: 9330,
+    home: join(homedir(), '.lify-test', 'harness-home'), agentsHome: join(homedir(), '.lify-test', 'agents-home'),
+    userData: join(homedir(), '.lify-test', 'electron-user-data'),
+  }))
+})
+
+it('passes the test data paths and debugger ports directly on Windows', async () => {
+  const { calls } = await develop('win32', true, 'test')
+  expect(calls[0]![1]).toEqual(['--inspect=127.0.0.1:9329', '--remote-debugging-port=9322',
+    expect.stringContaining('.lify-test'), expect.any(String)])
+  expect(calls[0]![2]).toMatchObject({ env: {
+    LIFY_ENV: 'test', DSH_DESKTOP_HOST_INSPECT_PORT: '9330',
+    DSH_HOME: join(homedir(), '.lify-test', 'harness-home'), DSH_AGENTS_HOME: join(homedir(), '.lify-test', 'agents-home'),
+  } })
+})
+
+it.each(['darwin', 'win32'] as const)('hands the %s test launch to the UI watchers after rebuilding the shell', async (platform) => {
+  const { calls } = await develop(platform, false, 'test', true)
+  expect(calls.map(call => call[1])).toEqual([['fixture-pnpm.cjs', 'run', 'build']])
+  expect(watch).toHaveBeenCalledOnce()
+  expect(watch.mock.calls[0]?.[0]).toEqual(['--no-serve', '--skip-build', '--poll'])
+  expect(watch.mock.calls[0]?.[1]).toMatchObject({
+    command: platform === 'darwin' ? 'fixture-macos-launcher' : 'fixture-electron',
+    env: { LIFY_WATCH: '1', LIFY_ENV: 'test', DSH_HOME: join(homedir(), '.lify-test', 'harness-home') },
+  })
 })
