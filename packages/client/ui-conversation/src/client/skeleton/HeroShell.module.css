@@ -55,7 +55,8 @@
   font-family: var(--dsw-font-family-brand);
   font-size: clamp(18px, 6cqi, 26px);
   font-weight: 400;
-  line-height: 1.25;
+  /* An even line height keeps the centered composer and its menu on the pixel grid. */
+  line-height: round(nearest, 1.25em, 2px);
   letter-spacing: -0.03em;
 }
 

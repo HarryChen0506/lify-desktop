@@ -14,7 +14,7 @@ on:
 permissions: {}
 
 env:
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
   PULL_NUMBER: ${{ github.event.pull_request.number || inputs.pull_number }}
   EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
   EVENT_BASE: ${{ github.event.pull_request.base.ref }}
@@ -25,9 +25,10 @@ jobs:
   select:
     name: Check workbench eligibility
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.repository != 'HarryChen0506/lify-desktop' &&
+      (github.event_name == 'workflow_dispatch' ||
       (vars.REVIEW_WORKBENCH_MODE != 'off' &&
-       (github.event.action != 'edited' || github.event.changes.base.ref.from != null))
+       (github.event.action != 'edited' || github.event.changes.base.ref.from != null)))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     cache-mode: none

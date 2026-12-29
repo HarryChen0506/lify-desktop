@@ -17,8 +17,8 @@ env:
   # CI runs must never report to the production telemetry endpoint baked
   # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
   DSH_TELEMETRY_DISABLED: '1'
-  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
 # A reusable workflow inherits the caller’s name. Keep its group distinct
 # from the parent and the other platform, and supersede only PR runs.
@@ -30,7 +30,8 @@ jobs:
   windows-publisher:
     if: &validate github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
     runs-on: >-
-      ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-2vcpu-windows-2025'
+      ${{ github.repository == 'HarryChen0506/lify-desktop' && 'windows-2025'
+          || vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-2vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "dsh-win-ci", "windows"]')
@@ -71,7 +72,8 @@ jobs:
     # Runs beside the publisher smoke; windows checks passed requires both.
     if: *validate
     runs-on: >-
-      ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-16vcpu-windows-2025'
+      ${{ github.repository == 'HarryChen0506/lify-desktop' && 'windows-2025'
+          || vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-16vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "dsh-win-ci", "windows"]')
@@ -169,7 +171,8 @@ jobs:
   windows-coverage:
     if: *validate
     runs-on: >-
-      ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-16vcpu-windows-2025'
+      ${{ github.repository == 'HarryChen0506/lify-desktop' && 'windows-2025'
+          || vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-16vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "dsh-win-ci", "windows"]')
@@ -186,8 +189,9 @@ jobs:
     env:
       DSH_COVERAGE_SHARD: ${{ matrix.shard }}/2
       # Shared hosts expose host CPUs, not an isolated allocation.
-      DSH_COVERAGE_MAX_WORKERS: ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '6' || '' }}
-      DSH_COVERAGE_PARTITIONS: ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '4' || '' }}
+      # Leave one CPU free on Lify's four-core hosted runners for subprocesses and the OS.
+      DSH_COVERAGE_MAX_WORKERS: ${{ github.repository == 'HarryChen0506/lify-desktop' && '3' || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '6' || '' }}
+      DSH_COVERAGE_PARTITIONS: ${{ github.repository != 'HarryChen0506/lify-desktop' && vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '4' || '' }}
       DSH_GATE_CONCURRENCY: ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '3' || '' }}
       DSH_COVERAGE_TEST_TIMEOUT_MS: '90000'
       # A gate failure aborts the sibling gate instead of waiting out its
@@ -242,7 +246,31 @@ jobs:
       # unbuilt checkouts.
       - name: Run Windows coverage shard
         shell: pwsh
-        run: pnpm run check:ci:coverage-shard
+        env:
+          LIFY_WINDOWS_REQUIRED: &lifyRequired ${{ github.repository == 'HarryChen0506/lify-desktop' && github.event_name == 'pull_request' && github.base_ref == 'dev' }}
+        run: |
+          $dir = $null
+          $oldTemp = $env:TEMP
+          $oldTmp = $env:TMP
+          try {
+            if ($env:LIFY_WINDOWS_REQUIRED -eq 'true') {
+              # Refresh inheritance before ACL fixtures create children on hosted Windows.
+              $dir = [IO.Directory]::CreateTempSubdirectory('lf-')
+              icacls $dir.FullName /inheritance:e
+              if ($LASTEXITCODE -ne 0) { throw 'Failed to enable inheritance on the coverage temp directory' }
+              $env:TEMP = $dir.FullName
+              $env:TMP = $dir.FullName
+            }
+            pnpm run check:ci:coverage-shard
+            $result = $LASTEXITCODE
+          } finally {
+            if ($null -ne $dir) {
+              $env:TEMP = $oldTemp
+              $env:TMP = $oldTmp
+              Remove-Item -LiteralPath $dir.FullName -Recurse -Force
+            }
+          }
+          exit $result
       - name: Upload coverage shard blobs
         uses: actions/upload-artifact@v7.0.1
         with:
@@ -263,7 +291,8 @@ jobs:
     needs: windows-coverage
     if: *validate
     runs-on: >-
-      ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-8vcpu-windows-2025'
+      ${{ github.repository == 'HarryChen0506/lify-desktop' && 'windows-2025'
+          || vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-8vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "dsh-win-ci", "windows"]')
@@ -307,6 +336,7 @@ jobs:
         shell: pwsh
         env:
           NODE_OPTIONS: --max-old-space-size=4096
+          LIFY_WINDOWS_REQUIRED: *lifyRequired
         run: pnpm run test:coverage:merge-shards "$env:RUNNER_TEMP/coverage-shards"
       - name: Save coverage duration history
         # Save the merged timings even when the threshold check fails; the
@@ -320,7 +350,8 @@ jobs:
   windows-native-tests:
     if: *validate
     runs-on: >-
-      ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-2vcpu-windows-2025'
+      ${{ github.repository == 'HarryChen0506/lify-desktop' && 'windows-2025'
+          || vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-2vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "dsh-win-ci", "windows"]')
@@ -363,6 +394,15 @@ jobs:
         run: |
           dotnet build packages/computer-use/cua-windows/native/cua-windows.slnx --configuration Release -p:RestoreLockedMode=true
           dotnet run --project packages/computer-use/cua-windows/native/tests/Protocol.Tests.csproj --configuration Release --no-build
+      - name: Build and test the Windows app-cast helper
+        shell: pwsh
+        run: |
+          node --input-type=module -e "
+            import { execFileSync } from 'node:child_process'
+            import { nativeBuildEnvironment } from './apps/desktop/scripts/native-package-builds.mjs'
+            execFileSync(process.execPath, ['packages/computer-use/app-cast/native/build.mjs'], { env: nativeBuildEnvironment(process.arch), stdio: 'inherit' })"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test packages/computer-use/app-cast/native/tests/protocol.test.mjs
       - name: Build and test the Windows CUA animator
         shell: pwsh
         run: |

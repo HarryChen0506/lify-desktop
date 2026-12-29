@@ -1,0 +1,44 @@
+name: Lify Windows LiveShare
+
+on:
+  pull_request:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+env:
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
+
+concurrency:
+  group: lify-windows-liveshare-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  liveshare:
+    name: Windows LiveShare (advisory)
+    if: github.repository == 'HarryChen0506/lify-desktop'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      DSH_TELEMETRY_DISABLED: '1'
+      DSH_COVERAGE_TEST_TIMEOUT_MS: '90000'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm-js-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '^24.22.3'
+      - name: Install (immutable)
+        shell: pwsh
+        run: pnpm install --frozen-lockfile
+      - name: Check LiveShare tests and coverage
+        shell: pwsh
+        run: >-
+          pnpm exec vitest run packages/experimental/liveshare/
+          --maxWorkers=3 --coverage
+          '--coverage.include=packages/experimental/liveshare/src/**/*.{ts,tsx}'

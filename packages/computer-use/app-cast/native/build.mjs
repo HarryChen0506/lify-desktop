@@ -29,7 +29,8 @@ function run(command, commandArgs, cwd = root) {
   if (result.status !== 0) throw new Error('app-cast: ' + command + ' failed (' + (result.signal ?? result.status) + ')')
 }
 
-if (!existsSync(library)) throw new Error('app-cast: SDK static library is missing: ' + library)
+const compileSdk = process.platform === 'win32' && arch === 'arm64'
+if (!compileSdk && !existsSync(library)) throw new Error('app-cast: SDK static library is missing: ' + library)
 const target = process.platform + '-' + arch
 const bin = values['output-directory'] ?? resolve(root, 'bin', target)
 mkdirSync(bin, { recursive: true })
@@ -40,18 +41,19 @@ function record(output) {
   copyFileSync(resolve(sdkRoot, 'LICENSE'), resolve(bin, 'dsh-app-cast-helper.LICENSE'))
   writeFileSync(resolve(bin, 'dsh-app-cast-helper.json'), JSON.stringify({ platform: target, sha256, sdk: sdk.version }) + '\n')
 }
-/** Compile the Windows helper with MSVC and return its path. */
+/** Compile the Windows helper with MSVC in C++20 mode for C++/WinRT standard coroutines. */
 function buildWindows() {
   if (process.env.VSCMD_ARG_TGT_ARCH !== arch) throw new Error('app-cast: run in the MSVC developer environment for ' + arch)
-  // The object file stays out of the output directory, which packaging copies whole.
+  // The ARM64 prebuild references STL symbols absent from VS 2022. Compile its SDK sources with the helper.
+  const inputs = compileSdk ? sdk.sources.map(source => resolve(sdkRoot, source)) : [library]
   const scratch = mkdtempSync(resolve(tmpdir(), 'dsh-app-cast-'))
   const output = resolve(bin, 'dsh-app-cast-helper.exe')
   run('cl', [
-    '/nologo', '/std:c++17', '/EHsc', '/MD', '/O2', '/utf-8', '/D_WIN32_WINNT=0x0A00',
+    '/nologo', '/std:c++20', '/EHsc', '/MD', '/O2', '/utf-8', '/D_WIN32_WINNT=0x0A00',
     '/I' + dirname(resolve(sdkRoot, sdk.header)), resolve(root, 'windows/Main.cpp'),
-    '/Fo' + resolve(scratch, 'Main.obj'), '/Fe' + output, library,
+    '/Fe' + output, ...inputs,
     '/link', 'windowsapp.lib', 'd3d11.lib', 'd3dcompiler.lib', 'dxgi.lib', 'user32.lib', 'advapi32.lib', 'bcrypt.lib',
-  ])
+  ], scratch)
   rmSync(scratch, { recursive: true, force: true })
   return output
 }

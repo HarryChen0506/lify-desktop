@@ -1,0 +1,91 @@
+name: Build Lify PR preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [dev, main]
+
+concurrency:
+  group: build-preview-lify-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PRIMARY_NODE_VERSION: '^24.22.3'
+  DSH_TELEMETRY_DISABLED: '1'
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
+
+jobs:
+  preview:
+    if: github.repository == 'HarryChen0506/lify-desktop'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install (immutable)
+        run: pnpm install --frozen-lockfile
+
+      - name: Build workspace and check aggregate programs
+        run: pnpm run build
+
+      - name: Check Lify desktop, branding, sandbox and session storage
+        if: github.base_ref == 'dev'
+        run: >-
+          pnpm exec vitest run apps/desktop/tests/ apps/web/tests/app-icons.spec.ts
+          scripts/ci-workflow.spec.ts scripts/preview-workflow.spec.ts scripts/dev-web.spec.ts
+          scripts/client-build-environment.host.spec.ts scripts/tests/ci-master-platforms.spec.ts
+          packages/client/ui-brand-official/tests/ packages/client/ui-conversation/tests/skeleton.client.spec.tsx
+          packages/client/ui-sidebar/tests/ packages/client/ui-settings-models/tests/welcome-notice.client.spec.tsx
+          packages/client/ui-primitives/tests/icons.client.spec.tsx packages/sandbox/sandbox-policy/tests/
+          packages/session/session-persistence-jsonl/tests/
+
+      - name: Install Chromium for Lify
+        if: github.base_ref == 'dev'
+        run: pnpm --filter @deepseek-ai/dsh-web-frontend exec playwright install --with-deps chromium
+
+      - name: Check Lify welcome screen, menus and device login
+        if: github.base_ref == 'dev'
+        env:
+          DSH_SNAPSHOT: replay
+        run: >-
+          pnpm run test:web:built apps/web/tests/home-greeting.e2e.ts apps/web/tests/icon-skin.e2e.ts
+          apps/web/tests/lifecycle-chrome.e2e.ts apps/web/tests/browser-device-profiles.e2e.ts
+
+      - name: Build the preview page and pack the VFS image
+        env:
+          DSH_CLIENT_TITLE: Lify preview PR ${{ github.event.pull_request.number }}
+        run: pnpm --filter @deepseek-ai/dsh-web-frontend run build:preview
+
+      - name: Shape the upload
+        run: |
+          find apps/web/dist -name '*.map' -delete
+          cp apps/web/dist/preview.html apps/web/dist/index.html
+
+      - name: Render the snapshot diff page
+        continue-on-error: true
+        run: >-
+          pnpm exec tsx scripts/snapshot-diff-page.ts --base HEAD^1 --head HEAD
+          --out apps/web/dist/snapshot-diff
+          --preview-manifest apps/web/dist/preview/fixtures.json
+
+      - name: Upload the Lify preview
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: lify-preview-pr-${{ github.event.pull_request.number }}
+          path: apps/web/dist/
+          if-no-files-found: error
+          retention-days: 7

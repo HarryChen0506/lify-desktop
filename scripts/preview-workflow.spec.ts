@@ -8,22 +8,30 @@ const workflow = yaml.load(readFileSync(resolve(import.meta.dirname, '../.github
   permissions: unknown
   concurrency: unknown
   env: Record<string, string>
-  jobs: Record<'preview', {
+  jobs: { 'api-map': unknown } & Record<'preview', {
+    needs: string
+    if: string
     'runs-on': string
-    steps: Array<{ name?: string; uses?: string; run?: string; if?: string; 'continue-on-error'?: boolean; with?: Record<string, unknown>; env?: Record<string, string> }>
+    environment?: unknown
+    steps: Array<{ name?: string; id?: string; uses?: string; run?: string; if?: string; 'continue-on-error'?: boolean; with?: Record<string, unknown>; env?: Record<string, string> }>
   }>
 }
 const preview = workflow.jobs.preview
 
 describe('PR preview workflow', () => {
   it('keeps every PR author on the selected runner', () => {
-    expect(Object.keys(workflow.jobs)).toEqual(['preview'])
+    expect(workflow.jobs['api-map']).toEqual({
+      permissions: { contents: 'read' },
+      uses: 'deepseek-harness/dsh-api-map-pages/.github/workflows/api-map-pr.yml@dev/api-map-viewer',
+    })
+    expect(preview.needs).toBe('api-map')
+    expect(preview.if).toBe('${{ !cancelled() }}')
     // The required outcome is the build, so the lane runs on four vCPUs; the
     // hosted label stays as the fallback when the Blacksmith pool is not chosen.
     expect(preview['runs-on']).toContain('blacksmith-4vcpu-ubuntu-2404')
-    expect(preview['runs-on']).toContain("'ubuntu-24.04'")
+    expect(preview['runs-on']).toContain("'dsh-ubuntu-24-04-8core'")
     expect(preview['runs-on']).toContain('DSH_CI_FAILOVER_LINUX')
-    expect(workflow.on).toEqual({ pull_request: { types: ['opened', 'synchronize', 'reopened'] } })
+    expect(workflow.on).toEqual({ pull_request: { types: ['opened', 'synchronize', 'reopened'], 'branches-ignore': ['dev', 'main'] } })
     expect(workflow.permissions).toEqual({ contents: 'read', 'pull-requests': 'write' })
     expect(preview.steps.find(step => step.uses === 'actions/checkout@v7.0.1')?.with).toEqual({ 'persist-credentials': false, 'fetch-depth': 2 })
   })
@@ -33,11 +41,11 @@ describe('PR preview workflow', () => {
     for (const name of ['Build workspace and check aggregate programs', 'Build the preview page and pack the VFS image', 'Shape the upload']) {
       expect(byName(name)?.['continue-on-error'], `${name} must stay blocking`).toBeUndefined()
     }
-    for (const name of ['Render the snapshot diff page', 'Upload to Cloudflare Pages', 'Verify the protected deployment serves the image', 'Comment the preview URL']) {
+    for (const name of ['Download the PR API Map', 'Render the snapshot diff page', 'Upload to Cloudflare Pages', 'Verify the protected deployment serves the image', 'Comment the preview URL']) {
       expect(byName(name)?.['continue-on-error'], `${name} must warn instead of failing`).toBe(true)
     }
     const report = byName('Report preview publication failures')
-    expect(report?.if).toBe("steps.snapshot-diff.outcome == 'failure' || steps.upload.outcome == 'failure'"
+    expect(report?.if).toBe("steps.snapshot-diff.outcome == 'failure' || steps.api-map.outcome != 'success' || steps.upload.outcome == 'failure'"
       + " || steps.verify.outcome == 'failure' || steps.comment.outcome == 'failure'")
     expect(report?.run).toContain('::warning::')
   })
@@ -69,20 +77,25 @@ describe('PR preview workflow', () => {
     expect(shape.run).toContain("find apps/web/dist -name '*.map' -delete")
     expect(shape.run).toContain('cp apps/web/dist/preview.html apps/web/dist/index.html')
     const deploy = preview.steps.find(step => step.name === 'Upload to Cloudflare Pages')!
+    expect(deploy.if).toBe("steps.api-map.outcome == 'success'")
     expect(deploy.run).toContain('npx --yes wrangler@4 pages deploy apps/web/dist')
     expect(deploy.run).toContain('--branch "pr-${{ github.event.pull_request.number }}"')
     const verify = preview.steps.find(step => step.name === 'Verify the protected deployment serves the image')!
+    expect(verify.if).toBe("steps.upload.outcome == 'success'")
     expect(verify.run).toContain('/preview/vfs-image.tar.gz')
     expect(verify.run).toContain('"$code" != "200"')
     expect(verify.run).toContain('content-encoding:')
     expect(verify.run).toContain('"$magic" != "1f8b"')
     expect(verify.env?.CF_ACCESS_CLIENT_SECRET).toBe('${{ secrets.CF_ACCESS_CLIENT_SECRET }}')
     const comment = preview.steps.find(step => step.name === 'Comment the preview URL')!
+    expect(comment.if).toBe("steps.verify.outcome == 'success'")
     expect(comment.run).toContain('<!-- dsh-preview-url -->')
     expect(comment.run).toContain('printf \'%s\' "$body" | gh pr comment "$PR" --body-file -')
     expect(comment.run).toContain('[snapshot changes]($url/snapshot-diff/)')
     expect(comment.env?.SNAPSHOT_DIFF).toBe('${{ steps.snapshot-diff.outcome }}')
     expect(comment.run).toContain('if [ "$SNAPSHOT_DIFF" = success ]')
+    expect(comment.run).toContain('if [ "$API_MAP" = success ]; then links="$links · [API Map]($url/api-map/)"; fi')
+    expect(comment.env?.API_MAP).toBe('${{ steps.api-map.outcome }}')
     expect(comment.run).toContain('gh api -X PATCH')
     expect(comment.run).toContain('select(.user.login == \\"github-actions[bot]\\"')
   })
@@ -94,5 +107,52 @@ describe('PR preview workflow', () => {
       + ' --out apps/web/dist/snapshot-diff --preview-manifest apps/web/dist/preview/fixtures.json')
     expect(steps.indexOf('Render the snapshot diff page')).toBeGreaterThan(steps.indexOf('Shape the upload'))
     expect(steps.indexOf('Render the snapshot diff page')).toBeLessThan(steps.indexOf('Upload to Cloudflare Pages'))
+  })
+
+  it('places only the map from the current PR run inside the shaped upload', () => {
+    const steps = preview.steps.map(step => step.name)
+    const page = preview.steps.find(step => step.name === 'Download the PR API Map')!
+    expect(page).toMatchObject({
+      id: 'api-map', if: "needs.api-map.outputs.artifact != ''", uses: 'actions/download-artifact@v8.0.1',
+      with: { name: '${{ needs.api-map.outputs.artifact }}', path: 'apps/web/dist/api-map' },
+    })
+    expect(steps.indexOf(page.name)).toBeGreaterThan(steps.indexOf('Build the preview page and pack the VFS image'))
+    expect(steps.indexOf(page.name)).toBeLessThan(steps.indexOf('Shape the upload'))
+  })
+
+  it('keeps credentials on the publication steps only', () => {
+    // The job selects no environment: the dsh-api-map-pages one holds a write credential meant for master only.
+    expect(preview.environment).toBeUndefined()
+    const withSecrets = preview.steps.filter(step => JSON.stringify(step).includes('secrets.')).map(step => step.name)
+    expect(withSecrets).toEqual(['Upload to Cloudflare Pages', 'Verify the protected deployment serves the image', 'Comment the preview URL'])
+  })
+
+})
+
+it('builds the Lify preview for its integration and release branches without private workflow dependencies', () => {
+  const fork = yaml.load(readFileSync(resolve(import.meta.dirname, '../.github/workflows/build-preview-lify.yml'), 'utf8')) as typeof workflow
+  expect(fork.on).toEqual({ pull_request: { types: ['opened', 'synchronize', 'reopened'], branches: ['dev', 'main'] } })
+  expect(fork.permissions).toEqual({ contents: 'read' })
+  expect(Object.keys(fork.jobs)).toEqual(['preview'])
+  const job = fork.jobs.preview
+  expect(job.if).toBe("github.repository == 'HarryChen0506/lify-desktop'")
+  expect(job['runs-on']).toBe('ubuntu-24.04')
+  expect(job.needs).toBeUndefined()
+  const commands = job.steps.filter(step => step.run?.startsWith('pnpm'))
+  expect(commands[2]?.run).toMatch(/^pnpm exec vitest run apps[/]desktop.*sandbox-policy.*session-persistence-jsonl/)
+  expect(commands[3]?.run).toContain('playwright install --with-deps chromium')
+  expect(commands[4]?.run).toMatch(/^pnpm run test:web:built .*home-greeting.*icon-skin.*lifecycle-chrome.*browser-device-profiles/)
+  expect(commands).toMatchObject([
+    { run: 'pnpm install --frozen-lockfile' },
+    { run: 'pnpm run build' },
+    { if: "github.base_ref == 'dev'" },
+    { if: "github.base_ref == 'dev'" },
+    { if: "github.base_ref == 'dev'", env: { DSH_SNAPSHOT: 'replay' } },
+    { run: 'pnpm --filter @deepseek-ai/dsh-web-frontend run build:preview' },
+    { run: preview.steps.find(step => step.name === 'Render the snapshot diff page')?.run },
+  ])
+  expect(job.steps.at(-1)).toMatchObject({
+    uses: 'actions/upload-artifact@v7.0.1',
+    with: { path: 'apps/web/dist/', 'if-no-files-found': 'error' },
   })
 })
