@@ -15,11 +15,11 @@ const runnerPrivatePnpmDestination = /^\$\{\{ runner\.temp \}\}\/setup-pnpm-\$\{
 const nativeWindowsPnpmDestination = '${{ runner.temp }}/setup-pnpm-js-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}'
 
 /** Assert one coverage shard restores platform-scoped timings and never saves them. */
-function expectCoverageShardTimingRestore(lanes: Record<string, unknown>[], prefix: string): string {
+function expectCoverageShardTimingRestore(lanes: Record<string, unknown>[], prefix: string, shardIndex: number): string {
   const key = prefix + '${{ github.run_id }}-${{ github.run_attempt }}'
   const restore = lanes.findIndex(step => step.name === 'Restore coverage duration history')
   expect(restore).toBeGreaterThan(lanes.findIndex(step => step.uses === 'actions/checkout@v7.0.1'))
-  expect(lanes.findIndex(step => typeof step.run === 'string' && /^ *pnpm run check:ci:coverage-shard$/m.test(step.run))).toBeGreaterThan(restore)
+  expect(shardIndex).toBeGreaterThan(restore)
   expect(lanes[restore]).toMatchObject({
     uses: 'actions/cache/restore@v6.1.0',
     with: { path: '.coverage-times.json', key, 'restore-keys': `${prefix}\n` },
@@ -606,7 +606,8 @@ describe('CI workflow', () => {
       return job.steps.filter(isRecord)
     }
     const lanes = stepsOf('node-24-coverage')
-    const key = expectCoverageShardTimingRestore(lanes, prefix)
+    const shardIndex = lanes.findIndex(step => step.run === 'pnpm run check:ci:coverage-shard')
+    const key = expectCoverageShardTimingRestore(lanes, prefix, shardIndex)
     const report = stepsOf('node-24-coverage-report')
     const merge = report.findIndex(step => step.run === 'pnpm run test:coverage:merge-shards "$RUNNER_TEMP/coverage-shards"')
     expect(report[merge]).toMatchObject({ env: { NODE_OPTIONS: '--max-old-space-size=4096' } })
@@ -635,7 +636,8 @@ describe('CI workflow', () => {
       return job.steps.filter(isRecord)
     }
     const lanes = stepsOf('windows-coverage')
-    const key = expectCoverageShardTimingRestore(lanes, prefix)
+    const shardIndex = lanes.findIndex(step => step.name === 'Run Windows coverage shard')
+    const key = expectCoverageShardTimingRestore(lanes, prefix, shardIndex)
     expect(lanes.find(step => step.name === 'Upload coverage shard blobs')).toMatchObject({
       uses: 'actions/upload-artifact@v7.0.1',
       with: {
@@ -857,16 +859,17 @@ describe('CI workflow', () => {
     const shard = coverageCommands.find(step => step.name === 'Run Windows coverage shard')
     expect(shard?.shell).toBe('pwsh')
     expect(shard?.['continue-on-error']).toBeUndefined()
-    const shardLines = shard?.run.split('\n').map(line => line.trim()) ?? []
-    expect(shardLines.filter(line => line.startsWith('icacls '))).toEqual(['icacls $dir.FullName /inheritance:e'])
-    expect(shardLines).toContain("if ($env:LIFY_WINDOWS_REQUIRED -eq 'true') {")
-    expect(shardLines).toContain("$dir = [IO.Directory]::CreateTempSubdirectory('lf-')")
-    expect(shardLines).toContain("if ($LASTEXITCODE -ne 0) { throw 'Failed to enable inheritance on the coverage temp directory' }")
-    expect(shardLines.slice(shardLines.indexOf('$env:TEMP = $dir.FullName'))).toEqual([
+    const shardLines = shard?.run.split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('#'))
+    expect(shardLines).toEqual([
+      '$dir = $null', '$oldTemp = $env:TEMP', '$oldTmp = $env:TMP', 'try {',
+      "if ($env:LIFY_WINDOWS_REQUIRED -eq 'true') {",
+      "$dir = [IO.Directory]::CreateTempSubdirectory('lf-')",
+      'icacls $dir.FullName /inheritance:e',
+      "if ($LASTEXITCODE -ne 0) { throw 'Failed to enable inheritance on the coverage temp directory' }",
       '$env:TEMP = $dir.FullName', '$env:TMP = $dir.FullName', '}',
       'pnpm run check:ci:coverage-shard', '$result = $LASTEXITCODE',
       '} finally {', 'if ($null -ne $dir) {', '$env:TEMP = $oldTemp', '$env:TMP = $oldTmp',
-      'Remove-Item -LiteralPath $dir.FullName -Recurse -Force', '}', '}', 'exit $result', '',
+      'Remove-Item -LiteralPath $dir.FullName -Recurse -Force', '}', '}', 'exit $result',
     ])
     expect(windowsCoverageReport.name).toBe('windows node 24 / coverage report')
     expect(windowsCoverageReport.needs).toBe('windows-coverage')
