@@ -19,7 +19,7 @@ function expectCoverageShardTimingRestore(lanes: Record<string, unknown>[], pref
   const key = prefix + '${{ github.run_id }}-${{ github.run_attempt }}'
   const restore = lanes.findIndex(step => step.name === 'Restore coverage duration history')
   expect(restore).toBeGreaterThan(lanes.findIndex(step => step.uses === 'actions/checkout@v7.0.1'))
-  expect(lanes.findIndex(step => step.run === 'pnpm run check:ci:coverage-shard')).toBeGreaterThan(restore)
+  expect(lanes.findIndex(step => typeof step.run === 'string' && /^ *pnpm run check:ci:coverage-shard$/m.test(step.run))).toBeGreaterThan(restore)
   expect(lanes[restore]).toMatchObject({
     uses: 'actions/cache/restore@v6.1.0',
     with: { path: '.coverage-times.json', key, 'restore-keys': `${prefix}\n` },
@@ -854,7 +854,20 @@ describe('CI workflow', () => {
     const coverageCommands = coverageSteps.filter((step): step is Record<string, unknown> & { run: string } => (
       isRecord(step) && typeof step.run === 'string'
     ))
-    expect(coverageCommands.map(step => step.run)).toContain('pnpm run check:ci:coverage-shard')
+    const shard = coverageCommands.find(step => step.name === 'Run Windows coverage shard')
+    expect(shard?.shell).toBe('pwsh')
+    expect(shard?.['continue-on-error']).toBeUndefined()
+    const shardLines = shard?.run.split('\n').map(line => line.trim()) ?? []
+    expect(shardLines.filter(line => line.startsWith('icacls '))).toEqual(['icacls $dir.FullName /inheritance:e'])
+    expect(shardLines).toContain("if ($env:LIFY_WINDOWS_REQUIRED -eq 'true') {")
+    expect(shardLines).toContain("$dir = [IO.Directory]::CreateTempSubdirectory('lf-')")
+    expect(shardLines).toContain("if ($LASTEXITCODE -ne 0) { throw 'Failed to enable inheritance on the coverage temp directory' }")
+    expect(shardLines.slice(shardLines.indexOf('$env:TEMP = $dir.FullName'))).toEqual([
+      '$env:TEMP = $dir.FullName', '$env:TMP = $dir.FullName', '}',
+      'pnpm run check:ci:coverage-shard', '$result = $LASTEXITCODE',
+      '} finally {', 'if ($null -ne $dir) {', '$env:TEMP = $oldTemp', '$env:TMP = $oldTmp',
+      'Remove-Item -LiteralPath $dir.FullName -Recurse -Force', '}', '}', 'exit $result', '',
+    ])
     expect(windowsCoverageReport.name).toBe('windows node 24 / coverage report')
     expect(windowsCoverageReport.needs).toBe('windows-coverage')
     expect(windowsCoverageReport['timeout-minutes']).toBe(30)

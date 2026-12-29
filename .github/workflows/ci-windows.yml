@@ -248,7 +248,29 @@ jobs:
         shell: pwsh
         env:
           LIFY_WINDOWS_REQUIRED: &lifyRequired ${{ github.repository == 'HarryChen0506/lify-desktop' && github.event_name == 'pull_request' && github.base_ref == 'dev' }}
-        run: pnpm run check:ci:coverage-shard
+        run: |
+          $dir = $null
+          $oldTemp = $env:TEMP
+          $oldTmp = $env:TMP
+          try {
+            if ($env:LIFY_WINDOWS_REQUIRED -eq 'true') {
+              # Refresh inheritance before ACL fixtures create children on hosted Windows.
+              $dir = [IO.Directory]::CreateTempSubdirectory('lf-')
+              icacls $dir.FullName /inheritance:e
+              if ($LASTEXITCODE -ne 0) { throw 'Failed to enable inheritance on the coverage temp directory' }
+              $env:TEMP = $dir.FullName
+              $env:TMP = $dir.FullName
+            }
+            pnpm run check:ci:coverage-shard
+            $result = $LASTEXITCODE
+          } finally {
+            if ($null -ne $dir) {
+              $env:TEMP = $oldTemp
+              $env:TMP = $oldTmp
+              Remove-Item -LiteralPath $dir.FullName -Recurse -Force
+            }
+          }
+          exit $result
       - name: Upload coverage shard blobs
         uses: actions/upload-artifact@v7.0.1
         with:
