@@ -26,6 +26,8 @@ pnpm run start:desktop
 
 ## Pull request 检查
 
+同步上游版本时，按[上游同步指南](upstream-sync.md)更新 `master`、创建同步分支并向 `dev` 提交 PR。
+
 Lify 仓库中的 [Linux CI](../.github/workflows/ci.yml) 和 [Windows CI](../.github/workflows/ci-windows.yml) 使用 GitHub 托管的 `ubuntu-24.04` 和 `windows-2025` 运行构建、覆盖率和原生测试。目标为 `dev` 或 `main` 的 pull request 会运行 [Lify 预览构建](../.github/workflows/build-preview-lify.yml)。构建完成后，可以从 Actions 运行详情下载预览产物。依赖上游私有 action 或项目凭据的插件兼容性、Issue policy、Issue lifecycle 和 Review workbench 在 Lify 仓库会跳过。
 
 ## 品牌资源
