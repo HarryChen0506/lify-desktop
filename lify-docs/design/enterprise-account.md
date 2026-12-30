@@ -1,6 +1,6 @@
 # Lify 企业账号与管理后台技术方案
 
-第 3.1 步已确认设计，企业登录尚未实现。桌面端新增 Cordis 企业账号插件，复用原生欢迎页和账号展示接口。Portal 负责身份、权限、设备和会话。参见[接口草案](enterprise-api.md)、[环境及传输限制](environments.md)和[实施计划](../plans/enterprise-plan.md)。
+第 3.3 步已接入 Cordis 企业账号插件及原生欢迎页，支持[本地模拟登录](../engineering/development.md#企业登录开发准备)。下文为完整目标，持久会话、工作区切换和真实 Portal 仍待接入。Portal 负责身份、权限、设备和会话。参见[接口草案](enterprise-api.md)、[环境及传输限制](environments.md)和[实施计划](../plans/enterprise-plan.md)。
 
 ## 登录与会话
 

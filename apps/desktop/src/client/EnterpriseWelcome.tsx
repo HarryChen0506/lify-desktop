@@ -1,0 +1,78 @@
+/** Presentation for the enterprise-only native window. */
+import { useEffect, useRef, useState } from 'react'
+import type { EnterpriseView, EnterpriseWelcome } from '../welcome-api.ts'
+
+const zh = {
+  mock: '模拟登录', idle: '欢迎使用 Lify', hint: '请在浏览器中确认企业账号',
+  start: '登录企业账号', opening: '正在打开浏览器…', waiting: '请在浏览器中确认登录',
+  wait: '请在 5 分钟内完成授权', checking: '正在验证账号和权限…', reopen: '重新打开浏览器',
+  cancel: '取消', retry: '重新登录', error: '登录未完成', signedIn: '已登录', switch: '切换账号',
+  configuration: '请联系管理员检查企业登录配置和连接保护。',
+  browser: '无法打开浏览器，请检查默认浏览器设置。',
+  listener: '无法接收登录结果，请检查本机回环连接策略。',
+  timeout: '登录已超时，请重新发起授权。', denied: '此账号没有使用权限，请联系管理员。',
+  full: '设备数量已达上限，请先在企业门户下线一台设备。',
+  invalid: '无法验证登录结果，请重新授权。', network: '无法完成验证，请检查企业网络后重新登录。',
+}
+const en: Record<keyof typeof zh, string> = {
+  mock: 'Mock sign-in', idle: 'Welcome to Lify', hint: 'Confirm your work account in your browser.',
+  start: 'Sign in with work account', opening: 'Opening your browser…', waiting: 'Confirm sign-in in your browser',
+  wait: 'Complete sign-in within 5 minutes.', checking: 'Verifying your account and permissions…',
+  reopen: 'Reopen browser', cancel: 'Cancel', retry: 'Try again', error: 'Sign-in incomplete', signedIn: 'Signed in',
+  switch: 'Switch account', configuration: 'Ask your administrator to check sign-in settings and transport protection.',
+  browser: 'Check your default browser settings and try again.',
+  listener: 'Check whether your device allows local loopback connections.',
+  timeout: 'Sign-in timed out. Start again.', denied: 'This account lacks access. Contact your administrator.',
+  full: 'Sign out a device in the company portal first.', invalid: 'Could not verify sign-in. Start again.',
+  network: 'Check your company network and sign in again.',
+}
+
+/**
+ * Keep a reloaded window synchronized with its current browser attempt.
+ * @param props.api - Presentation-only enterprise bridge.
+ * @returns The account confirmation screen.
+ */
+export function EnterprisePage({ api }: { api: EnterpriseWelcome }) {
+  const m = api.id === 'zh-CN' ? zh : en
+  const [view, setView] = useState<EnterpriseView>({ phase: 'idle' })
+  const actions = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    document.documentElement.lang = api.id
+    document.title = api.messages.welcomeTitle
+    let pending = true
+    const stop = api.subscribe((value) => { pending = false; setView(value) })
+    void api.enterprise('read').then((value) => {
+      if (pending) setView(value)
+    }).catch(() => { if (pending) setView({ phase: 'error', reason: 'network' }) })
+    return () => { pending = false; stop() }
+  }, [api])
+  useEffect(() => { actions.current?.querySelector('button')?.focus() }, [view.phase])
+  function run(action: Parameters<EnterpriseWelcome['enterprise']>[0]) {
+    void api.enterprise(action).catch(() => { setView({ phase: 'error', reason: 'network' }) })
+  }
+  const { phase } = view
+  const busy = phase === 'opening' || phase === 'checking' || phase === 'waiting'
+  let detail = ''
+  if (phase === 'idle') detail = m.hint
+  if (phase === 'waiting') detail = m.wait
+  if (phase === 'error') detail = m[view.reason]
+  if (phase === 'signedIn') detail = [view.name, view.department].filter(Boolean).join(' · ')
+  return <>
+    <div className="titlebar">{api.messages.welcomeTitle}{api.mock && ' · ' + m.mock}</div>
+    <main className="welcome" aria-labelledby="auth-status">
+      <img className="brand" src="assets/welcome-brand.svg" alt={api.messages.welcomeBrand} width="112" height="40" />
+      <section id="auth-page" className="key-heading enterprise-status" aria-live="polite">
+        <h1 id="auth-status">{m[phase]}</h1>
+        {detail && <p>{detail}</p>}
+      </section>
+      <div className="actions" ref={actions}>
+        {(phase === 'idle' || phase === 'error') && <button className="primary" onClick={() => { run('start') }}>
+          {phase === 'idle' ? m.start : m.retry}
+        </button>}
+        {phase === 'waiting' && <button className="primary" onClick={() => { run('reopen') }}>{m.reopen}</button>}
+        {busy && <button className="secondary" onClick={() => { run('cancel') }}>{m.cancel}</button>}
+        {phase === 'signedIn' && <button className="secondary" onClick={() => { run('switch') }}>{m.switch}</button>}
+      </div>
+    </main>
+  </>
+}

@@ -2,7 +2,7 @@
 
 ## 数据目录
 
-源码启动默认使用 dev。要在独立目录联调，在启动命令前指定 `LIFY_ENV=test`。已登记 Portal 时，主进程和 Host 使用所选环境的入口。企业登录尚未接入。启动器在构建前拒绝 prod、空值及其他未知值。安装包名称见[环境命名规则](../design/environments.md#环境命名规则)。
+源码启动默认使用 dev。要在独立目录联调，在启动命令前指定 `LIFY_ENV=test`。已登记 Portal 时，主进程和 Host 使用所选环境的入口。企业登录的启用条件见[企业登录开发准备](#企业登录开发准备)。启动器在构建前拒绝 prod、空值及其他未知值。安装包名称见[环境命名规则](../design/environments.md#环境命名规则)。
 
 | 本地环境 | 数据根目录 | macOS 启动包 | 主进程、渲染进程、Host 默认调试端口 |
 | --- | --- | --- | --- |
@@ -23,21 +23,27 @@
 
 ## 企业登录开发准备
 
-日常开发仍用 `pnpm run dev`。从仓库根目录执行以下命令可单独启动模拟 Portal。仅源码 dev 接受开关值 `1`。源码 test、prod 和安装包拒绝模拟。恢复普通启动前请取消该环境变量。
+日常开发用 `pnpm run dev`。未指定企业清单的普通 dev 保留原工作区入口。显式模拟、指定 `LIFY_CONFIG` 的 dev、源码 test 和安装包走企业欢迎页。企业登录页没有 API Key、跳过或官方账号入口。已安装应用只接受随包清单。环境身份不一致或生产入口缺少 HTTPS 时阻止发起登录。真实 Portal 接口和传输保护尚未验收，普通 HTTP 仅限受控测试身份。
+
+从仓库根目录启动模拟服务和桌面窗口。模拟开关默认关闭，仅源码 dev 接受值 `1`，直接运行下列命令不会改变后续普通启动。
 
 ```sh
 LIFY_MOCK_AUTH=1 pnpm run dev
 ```
 
-终端打印 `http://127.0.0.1:<随机端口>/api/lify` 和临时目录里的 `issuer.json`。服务只在内存中保留授权码和访问令牌的摘要及会话状态，不读取部署清单，不启动 Electron、Host 或模型。按 Ctrl+C 退出并清理临时目录。每次启动都需要重新授权。
+1. 确认标题含「模拟登录」。点击「登录企业账号」，在系统浏览器选择林示例或陈示例，回到桌面查看姓名及主部门。点击「切换账号」后重新登录。
+2. 等待时可重新打开浏览器，原 5 分钟期限不变。点击桌面「取消」后再提交旧页面，不应恢复登录。也可从浏览器选择取消、拒绝或设备已满。
+3. 关闭窗口结束模拟，重新启动须再次确认。模拟服务只监听随机回环端口，忽略真实部署配置。Electron 使用独立的 `~/.lify-mock/`，不加载原开发工作区。授权码和令牌不写入应用文件。浏览器自行管理访问历史。
 
-按[模拟接口样例](../design/enterprise-api.md#本地模拟样例)构造授权请求。直接打开 API 根路径无法登录。要自动跑完授权、取消后迟到回调和失败场景，在仓库根目录执行以下命令。测试自行创建和关闭两个回环监听器，无需预先启动服务。
+第 3.3 步在主进程内创建独立 Cordis 上下文，登录成功只显示身份，不启动工作区 Host、模型或扩展。安全存储和会话恢复见 3.4，按账号创建工作区见 4.1。模拟启动仅构建桌面壳，修改后重新启动。只需要[模拟接口](../design/enterprise-api.md#本地模拟样例)时，运行 `LIFY_MOCK_AUTH=1 pnpm run dev:desktop`，终端显示临时目录中的 `issuer.json`，按 Ctrl+C 清理。
+
+回归测试自行创建回环服务。macOS 端到端测试使用临时主目录和独立 Chromium 窗口代替系统默认浏览器，先构建桌面壳。
 
 ```sh
-pnpm exec vitest run apps/desktop/tests/lify-mock.spec.ts
+pnpm exec vitest run apps/desktop/tests/lify-account.spec.ts apps/desktop/tests/lify-mock.spec.ts
+pnpm --dir apps/desktop run build
+pnpm run test:e2e apps/desktop/tests/lify-login.e2e.ts
 ```
-
-上面的三类目录描述当前启动行为。企业登录接入后，按[工作区隔离规则](../design/enterprise-account.md#本地数据与切换账号)新建用户数据，禁止自动导入旧目录。
 
 ## 构建与启动
 

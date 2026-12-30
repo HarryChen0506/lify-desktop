@@ -223,7 +223,9 @@ Dependency installation does not run the locked Electron package's separate bina
 
 ### Startup onboarding
 
-The API-key input starts empty and uses `autocomplete="new-password"` to ask Chromium not to autofill saved login passwords.
+Enterprise launches show a separate welcome page before starting the workspace Host. Clicking Sign in opens the registered Portal in the system browser with the public client ID, a random state, a PKCE challenge and a loopback callback. The main process exchanges the code, reads the profile and configuration, then displays the employee and primary department. Closing the window ends local sign-in. The browser keeps its own session. See [local testing](../../lify-docs/engineering/development.md#企业登录开发准备) for activation, storage and current limitations.
+
+The following onboarding flow applies to development without enterprise login. The API-key input starts empty and uses `autocomplete="new-password"` to ask Chromium not to autofill saved login passwords.
 
 Repeated launches and `dsh://open` keep the workspace hidden until the startup credential check or a welcome action permits entry. Entering from Welcome places keyboard focus on the document without selecting a sidebar control; Tab navigation remains available.
 

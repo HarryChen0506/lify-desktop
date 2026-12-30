@@ -223,7 +223,9 @@ Web 侧的对应命令是 `pnpm run dev:web` 与 `pnpm run start:web`，见[开�
 
 ### 启动引导
 
-API Key 输入框初始为空，并通过 `autocomplete="new-password"` 请求 Chromium 不要自动填入已保存的登录密码。
+企业版在启动工作区 Host 之前显示独立欢迎页。点击登录后，系统浏览器打开已登记的 Portal，携带公开客户端 ID、随机状态、PKCE 挑战值及本机回调地址。主进程换票并读取资料与配置后显示员工及主部门。关闭窗口结束本机登录，浏览器会话保留。启用方式、存储位置及当前限制见[本地测试说明](../../lify-docs/engineering/development.md#企业登录开发准备)。
+
+以下引导流程适用于未启用企业登录的开发环境。API Key 输入框初始为空，并通过 `autocomplete="new-password"` 请求 Chromium 不要自动填入已保存的登录密码。
 
 重复启动和 `dsh://open` 会保持工作区隐藏，直到启动凭据检查或欢迎页操作允许进入。从 Welcome 进入时，键盘焦点落在文档上，不选中侧边栏控件；Tab 导航仍可使用。
 

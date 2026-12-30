@@ -209,3 +209,15 @@ it('accepts only permitted event fields and reads the current policy over IPC', 
   await report(own, 'api_key_save_click', {})
   expect(analytics).toHaveBeenLastCalledWith('api_key_save_click', {})
 })
+
+it('only exposes enterprise actions to the owning welcome frame', async () => {
+  const window = createWindow()
+  electron.create.mockReturnValue(window)
+  await openWelcomeWindow(resolveDesktopLocale('zh-CN'), { mock: true, enterprise: async () => ({ phase: 'idle' }) })
+  expect([...electron.handlers.keys()]).toEqual([WELCOME_IPC.enterprise])
+  const own = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+  const invoke = electron.handlers.get(WELCOME_IPC.enterprise)!
+  expect(() => invoke({}, 'start')).toThrow('unowned frame')
+  expect(() => invoke(own, 'skip')).toThrow('invalid login action')
+  expect(await invoke(own, 'read')).toEqual({ phase: 'idle' })
+})

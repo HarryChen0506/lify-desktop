@@ -53,6 +53,7 @@ import { CREDENTIALS_RESET_ARGUMENT, DesktopFatalRecovery, relaunchArguments } f
 import { pruneCrashReports, RendererConsoleTail, writeCrashReport, type CrashReportSource } from './crash-report.ts'
 import { OperationJournal } from './operation-journal.ts'
 import { runOperationReportJob, type OperationReportJobResult } from './operation-report-job.ts'
+import { installLifyAccount } from './lify-account.ts'
 import { openWelcomeWindow } from './welcome-window.ts'
 import { WELCOME_IPC, needsWelcome, type WelcomeNotice } from './welcome-api.ts'
 import { connectDesktopWelcome, type DesktopWelcomeBackend } from './welcome-backend.ts'
@@ -80,7 +81,8 @@ import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 
 function initializeLify() {
-  if (!app.isPackaged && process.env.LIFY_ENV === undefined && process.env.LIFY_MOCK_AUTH === undefined) return undefined
+  if (!app.isPackaged && process.env.LIFY_ENV === undefined
+    && process.env.LIFY_MOCK_AUTH === undefined && process.env.LIFY_MOCK_ORIGIN === undefined) return undefined
   try {
     const metadata: unknown = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8'))
     const profile = resolveLifyProfile(app.isPackaged, metadata, process.env, app.getPath('home'))
@@ -489,6 +491,37 @@ async function main(): Promise<void> {
     }
     observe(join(root, 'lib/welcome/.rebuilt'), welcome)
     observe(join(root, '../web/dist/index.html'), `${SCHEME}://app/`)
+  }
+  if (lify && (lify.mock || lify.manifest || lify.environment !== 'dev')) {
+    const locale = lifyLocale(resolveDesktopLocale(windowsLanguage ?? 'zh-CN'), lify.productName)
+    let welcome: BrowserWindow | undefined
+    const focus = () => {
+      if (!welcome || welcome.isDestroyed()) return
+      if (welcome.isMinimized()) welcome.restore()
+      welcome.show()
+      welcome.focus()
+    }
+    const account = await installLifyAccount(lify, {
+      open: url => shell.openExternal(url),
+      changed(view) {
+        if (!welcome || welcome.isDestroyed()) return
+        welcome.webContents.send(WELCOME_IPC.enterpriseState, view)
+        if (view.phase === 'signedIn' || view.phase === 'error' || view.phase === 'idle') focus()
+      },
+    })
+    try {
+      welcome = await openWelcomeWindow(locale, { enterprise: account.enterprise, mock: lify.mock })
+    } catch (error) {
+      await account.dispose()
+      throw error
+    }
+    focusPrimaryWindow = focus
+    app.on('activate', focus)
+    welcome.once('closed', () => {
+      app.off('activate', focus)
+      void account.dispose().then(() => { app.quit() }, () => { app.exit(1) })
+    })
+    return
   }
   const primaryRuntime = development
     ? developmentPrimaryRuntime()

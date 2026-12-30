@@ -43,7 +43,7 @@
 
 ## 本地模拟样例
 
-按[本地开发指南](../engineering/development.md#企业登录开发准备)启动。下表路径相对终端打印的 API 地址。两名员工、部门、权限、配置和拒绝码见[脱敏样例](../../apps/desktop/scripts/lify-mock/examples.ts)，动态字段由[回环测试](../../apps/desktop/tests/lify-mock.spec.ts)现场生成。模拟服务仅接受 dev 客户端，重启或另启实例后旧凭证无效。
+按[本地开发指南](../engineering/development.md#企业登录开发准备)单独启动服务。下表路径相对终端打印的 API 地址。两名员工、部门、权限、配置和拒绝码见[脱敏样例](../../apps/desktop/scripts/lify-mock/examples.ts)，动态字段由[回环测试](../../apps/desktop/tests/lify-mock.spec.ts)现场生成。模拟服务仅接受 dev 客户端，重启或另启实例后旧凭证无效。
 
 | 请求 | 模拟结果 |
 | --- | --- |

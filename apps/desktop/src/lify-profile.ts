@@ -53,16 +53,27 @@ function profile<T extends LifyEnvironment>(environment: T, home: string) {
  * @returns Local paths and the public values passed to every desktop Host.
  */
 export function resolveLifyProfile(packaged: boolean, metadata: unknown, env: NodeJS.ProcessEnv, home: string) {
-  if (env.LIFY_MOCK_AUTH !== undefined) throw new Error('Lify: unset LIFY_MOCK_AUTH before launching Electron')
+  const mock = env.LIFY_MOCK_AUTH !== undefined || env.LIFY_MOCK_ORIGIN !== undefined
+  const origin = env.LIFY_MOCK_ORIGIN
+  if (mock && (packaged || env.LIFY_ENV !== 'dev' || env.LIFY_MOCK_AUTH !== '1'
+    || !origin || !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(origin) || !URL.canParse(origin))) {
+    throw new Error('Lify: unset LIFY_MOCK_AUTH and LIFY_MOCK_ORIGIN or use the source dev launcher')
+  }
   if (!metadata || typeof metadata !== 'object') throw new Error('Lify: missing application metadata')
   const fields = metadata as Record<string, unknown>
   const installed = packaged ? parseLifyManifest(fields.lifyManifest, fields.dshDesktopAppId, fields.lifyDigest) : undefined
-  const selected = installed ? profile(installed.environment, home) : resolveLifyDevelopment(env.LIFY_ENV, home)
-  const manifest = installed ?? sourceManifest(env)
+  const selected = mock ? { environment: 'dev' as const, root: join(home, '.lify-mock'), legacy: false }
+    : selectProfile(installed, env, home)
+  if (mock) {
+    directoryExists(selected.root)
+    directoryExists(join(selected.root, 'electron-user-data'))
+    directoryExists(join(selected.root, 'logs'))
+  }
+  const manifest = mock ? undefined : installed ?? sourceManifest(env)
   const identity = lifyIdentities[selected.environment]
   if (packaged && fields.productName !== identity.productName) throw new Error('Lify: incorrect installed product identity')
   const userData = join(selected.root, 'electron-user-data')
-  const portal = manifest?.portal ?? readLifyPortals(env)?.[selected.environment]
+  const portal = mock ? origin : manifest?.portal ?? readLifyPortals(env)?.[selected.environment]
   const api = portal && lifyApiRoot(portal)
   const host = {
     LIFY_API: api ?? '',
@@ -74,7 +85,11 @@ export function resolveLifyProfile(packaged: boolean, metadata: unknown, env: No
     DSH_DESKTOP_USER_DATA_DIR: userData,
   }
   const download = manifest?.downloadPath ? new URL(manifest.downloadPath, manifest.portal).href : undefined
-  return { ...selected, ...identity, userData, host, portal, api, manifest, download }
+  return { ...selected, ...identity, userData, host, portal, api, manifest, download, mock }
+}
+
+function selectProfile(installed: { environment: LifyEnvironment } | undefined, env: NodeJS.ProcessEnv, home: string) {
+  return installed ? profile(installed.environment, home) : resolveLifyDevelopment(env.LIFY_ENV, home)
 }
 
 function sourceManifest(env: NodeJS.ProcessEnv) {

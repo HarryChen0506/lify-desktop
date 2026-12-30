@@ -114,8 +114,18 @@ async function launchElectron(development: ReturnType<typeof resolveLifyDevelopm
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: { watch: { type: 'boolean', default: false }, 'skip-build': { type: 'boolean', default: false } } })
   if (process.env.LIFY_MOCK_AUTH !== undefined) {
-    const { runMockPortal } = await import('./lify-mock/portal.ts')
-    return runMockPortal(process.env)
+    const { runMockPortal, startMockPortal } = await import('./lify-mock/portal.ts')
+    if (!values.watch) return runMockPortal(process.env)
+    const portal = await startMockPortal(process.env)
+    try {
+      await runPackageScript('build', APP_ROOT)
+      const electron: unknown = createRequire(import.meta.url)('electron')
+      if (typeof electron !== 'string') throw new Error('Lify: Electron is unavailable')
+      await run(electron, [APP_ROOT], APP_ROOT, { ...process.env, LIFY_ENV: 'dev', LIFY_MOCK_ORIGIN: portal.origin })
+    } finally {
+      await portal.close()
+    }
+    return
   }
   const development = resolveLifyDevelopment(process.env.LIFY_ENV, homedir())
   console.log(`Lify: local environment=${development.environment}, data=${development.root}`)

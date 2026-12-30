@@ -6,6 +6,8 @@ import type { DesktopLocale } from './locale.ts'
 
 /** Private native welcome channels, installed only while its window exists. */
 export const WELCOME_IPC = {
+  enterprise: 'lify-welcome:enterprise',
+  enterpriseState: 'lify-welcome:state',
   saveApiKey: 'dsh-welcome:save-api-key',
   analytics: 'dsh-welcome:analytics',
   analyticsEnabled: 'dsh-welcome:analytics-enabled',
@@ -75,4 +77,19 @@ export interface WelcomeAuthentication {
  */
 export function needsWelcome(authentication: WelcomeAuthentication): boolean {
   return !authentication.loggedIn && !authentication.hasApiKey
+}
+
+/** Only presentation data may leave the enterprise account plugin. */
+export type EnterpriseView =
+  | { phase: 'idle' | 'opening' | 'waiting' | 'checking' }
+  | { phase: 'error'; reason: 'configuration' | 'browser' | 'listener' | 'timeout' | 'denied' | 'full' | 'invalid' | 'network' }
+  | { phase: 'signedIn'; name: string; department: string }
+
+/** Isolated enterprise welcome bridge. */
+export interface EnterpriseWelcome extends DesktopLocale {
+  /** @param action - User intent or initial state request. @returns Current presentation state. */
+  enterprise(action: 'read' | 'start' | 'reopen' | 'cancel' | 'switch'): Promise<EnterpriseView>
+  /** @param receive - Display state subscriber. @returns Unsubscribe function. */
+  subscribe(receive: (view: EnterpriseView) => void): () => void
+  mock: boolean
 }
