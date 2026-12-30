@@ -55,10 +55,11 @@ import { pruneCrashReports, RendererConsoleTail, writeCrashReport, type CrashRep
 import { OperationJournal } from './operation-journal.ts'
 import { runOperationReportJob, type OperationReportJobResult } from './operation-report-job.ts'
 import { createLifyVault } from './lify-vault.ts'
+import { lifyBackground } from './lify-background.ts'
 import { enterpriseWindows } from './lify-windows.ts'
 import { installLifyAccount } from './lify-account.ts'
 import { openWelcomeWindow } from './welcome-window.ts'
-import { WELCOME_IPC, needsWelcome, type WelcomeNotice } from './welcome-api.ts'
+import { WELCOME_IPC, needsWelcome, type EnterpriseView, type WelcomeNotice } from './welcome-api.ts'
 import { connectDesktopWelcome, type DesktopWelcomeBackend } from './welcome-backend.ts'
 import { DesktopUpdateJournal } from './update-journal.ts'
 import { DesktopUpdatePreparationError } from './update-error.ts'
@@ -500,6 +501,7 @@ async function main(): Promise<void> {
     let welcome: BrowserWindow | undefined
     const focus = () => {
       if (!welcome || welcome.isDestroyed()) return
+      hidden = false
       if (welcome.isMinimized()) welcome.restore()
       welcome.show()
       welcome.focus()
@@ -509,6 +511,13 @@ async function main(): Promise<void> {
     let mode: boolean | undefined
     let closing = false
     let leaving = false
+    let deciding = false
+    let sleeping = false
+    const unavailable = () => sleeping || closing
+    let hidden = false
+    let cycle = 0
+    let interruptedAt: number | undefined
+    let teardown = Promise.resolve(true)
     const workspaceFailed = () => {
       if (closing || leaving) return
       focus()
@@ -523,51 +532,83 @@ async function main(): Promise<void> {
         if (new URL(url).pathname.endsWith('/auth/authorize')) awaitingBrowser = true
         return shell.openExternal(url)
       },
-      changed(view) {
-        if (closing || (leaving && view.phase !== 'ending')) return
-        if (view.phase === 'signedIn' || view.phase === 'offline') {
-          const online = view.phase === 'signedIn'
-          if (online !== mode) {
-            mode = online
-            void workspaces.transition(online)
-          }
-        } else if (view.phase !== 'renewing' && view.phase !== 'saving' && mode !== undefined) {
-          mode = undefined
-          if (!leaving) void workspaces.transition()
-          focus()
-        }
-        if (!welcome || welcome.isDestroyed()) return
-        welcome.webContents.send(WELCOME_IPC.enterpriseState, view)
-        if (awaitingBrowser && (view.phase === 'consent' || view.phase === 'signedIn' || view.phase === 'error' || view.phase === 'idle')) {
-          awaitingBrowser = false
-          focus()
-        }
-      },
+      changed: display,
     })
+    function presentation(view: EnterpriseView): EnterpriseView {
+      return interruptedAt === undefined ? view : { ...view, interruptedAt }
+    }
+    function display(view: EnterpriseView) {
+      if (sleeping) return
+      if (closing || (leaving && view.phase !== 'ending')) return
+      if (view.phase === 'opening') interruptedAt = undefined
+      if (mode && view.phase !== 'signedIn' && view.phase !== 'renewing' && view.phase !== 'saving') interruptedAt = Date.now()
+      if (view.phase === 'signedIn' || view.phase === 'offline') {
+        const online = view.phase === 'signedIn'
+        if (online !== mode) {
+          mode = online
+          void workspaces.transition(online, false, false, !hidden)
+        }
+      } else if (view.phase !== 'renewing' && view.phase !== 'saving' && mode !== undefined) {
+        mode = undefined
+        if (!leaving) teardown = workspaces.transition().then(() => true, () => false)
+        focus()
+      }
+      if (!welcome || welcome.isDestroyed()) return
+      welcome.webContents.send(WELCOME_IPC.enterpriseState, presentation(view))
+      if (awaitingBrowser && (view.phase === 'consent' || view.phase === 'signedIn' || view.phase === 'error' || view.phase === 'idle')) {
+        awaitingBrowser = false
+        focus()
+      }
+    }
+    function activate() {
+      hidden = false
+      if (!workspaces.focus()) focus()
+    }
+    const background = lifyBackground(lify.userData, lify.productName, (): string => workspaces.language(), activate)
+    function lastClosed() {
+      if (closing || leaving || sleeping || welcome?.isVisible() || workspaces.hasWindows()) return
+      hidden = true
+      if (!background.enabled()) app.quit()
+    }
     const workspaces = enterpriseWindows(lify, account, {
       ...resources, clientVersion: desktopClientVersion(), locale: locale.id,
       primaryRuntime: development ? developmentPrimaryRuntime() : join(process.resourcesPath, 'runtime', 'primary-runtime'),
-      focusAccount: focus,
+      focusAccount: focus, lastClosed, background,
     }, workspaceFailed)
     try {
       welcome = await openWelcomeWindow(locale, {
         mock: lify.mock,
         async enterprise(action) {
           if (leaving || closing) return { phase: 'ending' }
+          if (action === 'read') return presentation(await account.enterprise('read'))
+          if (sleeping || (deciding && action !== 'reconnect')) return account.enterprise('read')
+          if (action === 'preferences' && welcome && mode !== undefined) {
+            background.menu(welcome)
+            return account.enterprise('read')
+          }
+          if (action === 'start' && !await teardown) {
+            workspaceFailed()
+            return { phase: 'error', reason: 'workspace' }
+          }
           if ((action === 'open' || action === 'local') && mode !== undefined) {
             void workspaces.transition(mode, false, action === 'local')
             return account.enterprise('read')
           }
           if (action === 'clear' || action === 'logout' || action === 'switch') {
             if (action === 'switch' && !account.canUse('switch')) return account.enterprise('read')
+            deciding = true
+            const approved = await workspaces.approve(false, welcome)
+            deciding = false
+            if (!approved || unavailable()) return account.enterprise('read')
             leaving = true
+            interruptedAt = undefined
             mode = undefined
             const clear = action === 'clear' && account.workspaceOwner() !== undefined
-            const closed = workspaces.transition(undefined, clear)
-            const view = await account.enterprise(action === 'clear' ? 'logout' : action)
-            const success = await closed.then(() => true, () => false)
+            teardown = workspaces.transition(undefined, clear).then(() => true, () => false)
+            const view = await account.enterprise('logout')
+            const success = await teardown
             leaving = false
-            const result = success ? view : { phase: 'error', reason: 'clear' } as const
+            const result = success ? view : { phase: 'error', reason: clear ? 'clear' : 'workspace' } as const
             if (welcome && !welcome.isDestroyed()) welcome.webContents.send(WELCOME_IPC.enterpriseState, result)
             return result
           }
@@ -578,8 +619,44 @@ async function main(): Promise<void> {
       await Promise.all([workspaces.dispose(), account.dispose()])
       throw error
     }
-    const resume = () => { void account.recheck() }
+    function suspend() {
+      if (closing || leaving) return
+      cycle++
+      sleeping = true
+      if (mode) interruptedAt = Date.now()
+      if (mode !== undefined) {
+        mode = undefined
+        teardown = workspaces.transition().then(() => true, () => false)
+      }
+    }
+    function resume() {
+      if (closing || leaving) return
+      if (!sleeping) suspend()
+      const ticket = ++cycle
+      void teardown.then(async (clean) => {
+        if (ticket !== cycle || closing) return
+        if (!clean) { sleeping = false; workspaceFailed(); return }
+        const view = await account.afterWake()
+        if (ticket !== cycle) return
+        sleeping = false
+        display(view)
+        if (view.phase === 'error' || view.phase === 'locked') focus()
+      }).catch(() => {
+        if (ticket !== cycle) return
+        sleeping = false
+        workspaceFailed()
+      })
+    }
+    powerMonitor.on('suspend', suspend)
     powerMonitor.on('resume', resume)
+    welcome.on('close', (event) => {
+      if (closing) return
+      if (deciding || sleeping) { event.preventDefault(); return }
+      if (mode === undefined) return
+      event.preventDefault()
+      welcome.hide()
+      lastClosed()
+    })
     account.setForeground(welcome.isFocused())
     welcome.on('focus', () => { account.setForeground(true) })
     welcome.on('blur', () => { account.setForeground(false) })
@@ -589,13 +666,15 @@ async function main(): Promise<void> {
     welcome.webContents.on('before-mouse-event', (_event, input) => {
       if (input.type === 'mouseDown') void account.activity()
     })
-    focusPrimaryWindow = () => { if (!workspaces.focus()) focus() }
-    app.on('activate', focus)
+    focusPrimaryWindow = activate
+    app.on('activate', activate)
     function shutdown() {
       if (closing) return
       closing = true
+      powerMonitor.off('suspend', suspend)
       powerMonitor.off('resume', resume)
-      app.off('activate', focus)
+      app.off('activate', activate)
+      background.clear()
       void Promise.all([workspaces.dispose(), account.dispose()]).then(() => {
         app.off('before-quit', beforeQuit)
         app.quit()
@@ -603,7 +682,15 @@ async function main(): Promise<void> {
     }
     function beforeQuit(event: Electron.Event) {
       event.preventDefault()
-      shutdown()
+      if (closing) return
+      if (skipQuitConfirmation || leaving || sleeping) { shutdown(); return }
+      if (deciding) return
+      deciding = true
+      void workspaces.approve(true, welcome).then((approved) => {
+        deciding = false
+        if (approved) shutdown()
+        else activate()
+      })
     }
     app.on('before-quit', beforeQuit)
     welcome.once('closed', shutdown)

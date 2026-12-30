@@ -1,4 +1,6 @@
 /** A single authenticated owner shares one Host across its windows. No Host runs in local-only mode. */
+import { approveInterruption } from './lify-tasks.ts'
+import type { lifyBackground } from './lify-background.ts'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { app, BrowserWindow, ipcMain, nativeTheme, session } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -20,6 +22,8 @@ import type { resolveLifyProfile } from './lify-profile.ts'
 type Account = Awaited<ReturnType<typeof installLifyAccount>>
 interface Runtime {
   focusAccount(): void
+  lastClosed(): void
+  background: ReturnType<typeof lifyBackground>
   node: string
   dsh: string
   primaryRuntime: string
@@ -66,6 +70,7 @@ export function enterpriseWindows(profile: ReturnType<typeof resolveLifyProfile>
     const value = owner
     if (!value) return
     value.abort.abort()
+    runtime.background.clear()
     for (const window of value.windows) if (!window.isDestroyed()) window.destroy()
     if (value.host) value.shutdown ??= value.host.stop(true).then(() => true, () => false)
   }
@@ -166,7 +171,10 @@ export function enterpriseWindows(profile: ReturnType<typeof resolveLifyProfile>
     await new DesktopProjectManager(paths, runtime).applyRelease()
     if (!authorized(value)) return
     value.host = new DesktopHostProcess(runtime.node, runtime.dsh, paths.profile, {
-      environment: { ...space.environment, DSH_CLIENT_VERSION: runtime.clientVersion },
+      onOutcome(success) {
+        if (authorized(value) && ![...value.windows].some(w => w.isFocused())) runtime.background.outcome(success)
+      },
+      environment: { ...space.environment, LIFY_EMPLOYEE_HOST: '1', DSH_CLIENT_VERSION: runtime.clientVersion },
       primaryRuntime: runtime.primaryRuntime, packageManager: runtime,
       onFailure() {
         if (authorized(value)) {
@@ -214,7 +222,10 @@ export function enterpriseWindows(profile: ReturnType<typeof resolveLifyProfile>
       },
     })
     value.windows.add(window)
-    window.once('closed', () => { value.windows.delete(window) })
+    window.once('closed', () => {
+      value.windows.delete(window)
+      if (value.windows.size === 0 && authorized(value)) runtime.lastClosed()
+    })
     window.on('focus', () => { account.setForeground(true) })
     window.on('blur', () => { account.setForeground(false) })
     const contents = window.webContents
@@ -229,7 +240,7 @@ export function enterpriseWindows(profile: ReturnType<typeof resolveLifyProfile>
     if (authorized(value) && !window.isDestroyed()) window.show()
   }
 
-  function transition(online?: boolean, clear = false, local = false) {
+  function transition(online?: boolean, clear = false, local = false, visible = true) {
     const id = account.workspaceOwner()
     const ticket = generation
     if (online === undefined || owner?.online !== online || owner.id !== id) {
@@ -247,7 +258,7 @@ export function enterpriseWindows(profile: ReturnType<typeof resolveLifyProfile>
         owner = { id, space, browser, online, windows: new Set(), abort: new AbortController() }
         await start(owner)
       }
-      if (authorized(owner)) await open(owner, local || !online)
+      if (visible && authorized(owner)) await open(owner, local || !online)
     })
     queue = work.catch(() => {
       if (next === generation) {
@@ -260,6 +271,23 @@ export function enterpriseWindows(profile: ReturnType<typeof resolveLifyProfile>
 
   return {
     transition,
+    hasWindows: () => !!owner?.windows.size,
+    language: () => runtime.locale,
+    async approve(quit: boolean, parent: BrowserWindow | undefined) {
+      const ticket = generation
+      await queue
+      if (ticket !== generation || stopped) return false
+      const value = owner
+      if (!value?.host || value.abort.signal.aborted) return true
+      if (!parent || parent.isDestroyed()) return false
+      try {
+        return await approveInterruption(value.host, () => owner === value && !value.abort.signal.aborted,
+          work => runtime.background.confirm(parent, value.abort.signal, quit, work))
+      } catch {
+        if (owner === value) { invalidate(); failed() }
+        return false
+      }
+    },
     focus() {
       const window = owner?.windows.values().next().value
       if (!window || window.isDestroyed()) return false

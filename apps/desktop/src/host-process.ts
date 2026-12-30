@@ -51,6 +51,9 @@ interface PlatformSessionEvent {
 }
 
 type DesktopHostEvent = ReadyEvent | FatalEvent | PlatformSessionEvent | {
+  readonly type: 'lify-outcome'
+  readonly success: boolean
+} | {
   readonly type: 'starting'
   readonly runId: PluginOperationRunId
 } | { readonly type: 'shutdown-complete' } | {
@@ -68,6 +71,7 @@ type DesktopHostEvent = ReadyEvent | FatalEvent | PlatformSessionEvent | {
   readonly requestId: number
   readonly activeTasks: boolean
   readonly scheduledTasks: boolean
+  readonly tasks?: z.infer<typeof taskRows>
   readonly error?: string
 }
 
@@ -78,6 +82,7 @@ type DesktopHostControlResponse = Extract<DesktopHostEvent, { readonly requestId
 export interface DesktopQuitInspection {
   readonly activeTasks: boolean
   readonly scheduledTasks: boolean
+  readonly tasks?: z.infer<typeof taskRows>
 }
 
 /** Quit inspection deadline; a slower Host counts as unknown work and the shell asks before quitting. */
@@ -85,6 +90,7 @@ export const QUIT_INSPECTION_DEADLINE_MS = 2_000
 
 const MAX_HOST_DIAGNOSTIC_CHARS = 64 * 1024
 const runIdSchema = z.uuid()
+const taskRows = z.array(z.object({ kind: z.enum(['session', 'job', 'schedule']), label: z.string().max(80) }).strict())
 
 function isOwnedHostUrl(value: unknown): value is string {
   if (typeof value !== 'string') return false
@@ -102,6 +108,7 @@ function isDesktopHostEvent(message: unknown): message is DesktopHostEvent {
   if (typeof message !== 'object' || message === null || !('type' in message)) return false
   const candidate = message as Record<string, unknown>
   switch (candidate.type) {
+    case 'lify-outcome': return typeof candidate.success === 'boolean'
     case 'starting':
       return runIdSchema.safeParse(candidate.runId).success
     case 'shutdown-complete':
@@ -141,6 +148,7 @@ function isDesktopHostEvent(message: unknown): message is DesktopHostEvent {
     }
     case 'quit-inspection':
       return Number.isSafeInteger(candidate.requestId) && typeof candidate.activeTasks === 'boolean'
+        && (candidate.tasks === undefined || taskRows.safeParse(candidate.tasks).success)
         && typeof candidate.scheduledTasks === 'boolean' && (candidate.error === undefined || typeof candidate.error === 'string')
     default:
       return false
@@ -195,6 +203,8 @@ export class DesktopHostFatalError extends Error {
 
 /** Launch configuration and Main-process listeners for one Desktop Host. */
 export interface DesktopHostProcessOptions {
+  /** Content-free task completion for the current employee. */
+  readonly onOutcome?: (success: boolean) => void
   /** Loopback inspector port for workspace development. */
   readonly inspectPort?: number | undefined
   /** Environment inherited by the Host and its plugin subprocesses. Defaults to the current process environment. */
@@ -317,6 +327,7 @@ export class DesktopHostProcess {
           child.kill('SIGTERM')
         })
       }
+      else if (message.type === 'lify-outcome') this.options.onOutcome?.(message.success)
       else if (message.type === 'platform-session') this.options.onPlatformSession?.(message.session)
       else if (message.type === 'shutdown-complete') {
         if (this.stopping) this.shutdownCompleted = true
@@ -368,7 +379,8 @@ export class DesktopHostProcess {
   async inspectQuit(): Promise<DesktopQuitInspection> {
     const response = await this.control({ type: 'quit-inspection' }, QUIT_INSPECTION_DEADLINE_MS, 'desktop quit: inspection timed out', 'desktop quit')
     if (response.type !== 'quit-inspection') throw new Error('desktop quit: Host answered with a different control response')
-    return { activeTasks: response.activeTasks, scheduledTasks: response.scheduledTasks }
+    return { activeTasks: response.activeTasks, scheduledTasks: response.scheduledTasks,
+      ...(response.tasks && { tasks: response.tasks }) }
   }
 
   /**

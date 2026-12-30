@@ -400,6 +400,12 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
     return rotation
   }
 
+  async function afterWake() {
+    if (rotation) await rotation
+    await recheck()
+    return view
+  }
+
   function ensureAccess() {
     if (rotation) return rotation
     if (!session || disposed || ending || view.phase !== 'signedIn' || session.expires > Date.now()) return Promise.resolve()
@@ -640,7 +646,7 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
   })
   const recovery = restore()
   return {
-    enterprise: ctx.lifyAccount.enterprise, employee, ensureAccess, activity, recheck, setForeground, canUse, workspaceOwner,
+    enterprise: ctx.lifyAccount.enterprise, employee, ensureAccess, activity, afterWake, recheck, setForeground, canUse, workspaceOwner,
     dispose: () => ctx.fiber.dispose(),
   }
 }

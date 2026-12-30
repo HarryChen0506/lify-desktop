@@ -15,7 +15,7 @@ import { localDragResource } from './file-drag.ts'
 import * as sharedTexture from './shared-texture.ts'
 
 import { installDesktopUpdateTaskControl } from './update-tasks.ts'
-import { installDesktopQuitInspection } from './quit-inspection.ts'
+import { installDesktopQuitInspection, installLifyOutcomes } from './quit-inspection.ts'
 import { installPlatformSessionPublisher } from './platform-session.ts'
 import { installOperationDiagnostics } from './operation-diagnostics.ts'
 import { DesktopAuthenticationEnd, receiveDesktopSecret } from './authentication.ts'
@@ -23,6 +23,7 @@ import * as DesktopAuthentication from '@deepseek-ai/dsh-host-authentication-des
 
 async function main(): Promise<void> {
   const runId = randomUUID() as PluginOperationRunId
+  const enterprise = process.env.LIFY_EMPLOYEE_HOST === '1'
   const authentication = receiveDesktopSecret(process)
   if (process.connected) process.send?.({ type: 'starting', runId }, (error) => {
     if (error !== null) authentication.dispose()
@@ -126,7 +127,7 @@ async function main(): Promise<void> {
       void (async () => {
         try {
           if (stopping !== undefined || control.quitInspection === undefined) throw new Error('desktop quit: Host is unavailable')
-          const inspection = await control.quitInspection()
+          const inspection = await control.quitInspection(enterprise)
           await send({ type: 'quit-inspection', requestId, ...inspection })
         } catch (error) {
           // The shell treats an unknown state as interruptible work and asks before quitting.
@@ -163,6 +164,9 @@ async function main(): Promise<void> {
   installOperationDiagnostics(ctx, record => send({ type: 'plugin-operation', record }), 32, runId)
   control.updateTasks = installDesktopUpdateTaskControl(ctx)
   control.quitInspection = installDesktopQuitInspection(ctx)
+  if (enterprise) installLifyOutcomes(ctx, (success) => {
+    if (canPublish()) process.send?.({ type: 'lify-outcome', success })
+  })
   if (receiverPath !== undefined) ctx.provide('desktopFrameReceiver', { path: receiverPath })
   await ctx.plugin(sharedTexture)
   installPlatformSessionPublisher(ctx, (session) => {

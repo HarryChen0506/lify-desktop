@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { EnterpriseView, EnterpriseWelcome } from '../welcome-api.ts'
 
 const zh = {
+  interrupted: '工作区中断时间', review: '外部操作可能已生效。请先检查任务进度，未完成的操作不会自动重试。',
+  preferences: '后台运行与通知',
   local: '本地会话与草稿', open: '新建工作区窗口', clearLabel: '退出时清除此账号在本机的应用数据', clearAction: '清除并退出',
   clear: '未能完整清除本机数据，请检查文件权限。', workspace: '无法打开工作区，请退出后重新登录。',
   offline: '离线模式', locked: '需要联网验证', reconnect: '重新连接', until: '离线授权到期时间',
@@ -27,6 +29,8 @@ const zh = {
   invalid: '无法验证登录结果，请重新授权。', network: '无法完成验证，请检查企业网络后重新登录。',
 }
 const en: Record<keyof typeof zh, string> = {
+  interrupted: 'Workspace interrupted', review: 'External changes may persist. Check progress before retrying. Interrupted actions will not retry automatically.',
+  preferences: 'Background and notifications',
   local: 'Local conversations and draft', open: 'New workspace window', clearLabel: 'Remove this account’s app data on this device', clearAction: 'Remove data and sign out',
   clear: 'Could not remove all local data. Check file permissions.', workspace: 'Workspace unavailable. Sign out and try again.',
   offline: 'Offline mode', locked: 'Online verification required', reconnect: 'Reconnect', until: 'Offline access ends',
@@ -91,11 +95,13 @@ export function EnterprisePage({ api }: { api: EnterpriseWelcome }) {
       <section id="auth-page" className="key-heading enterprise-status" aria-live="polite">
         <h1 id="auth-status">{phase === 'signedIn' && view.temporary ? m.temporaryTitle : m[phase]}</h1>
         {detail && <p>{detail}</p>}
+        {view.interruptedAt !== undefined && <p>{m.interrupted} · {new Date(view.interruptedAt).toLocaleString(api.id)}<br />{m.review}</p>}
       </section>
       <div className="actions" ref={actions}>
         {(phase === 'signedIn' || phase === 'offline') && <>
           <button className="primary" onClick={() => { run('open') }}>{m.open}</button>
           {phase === 'signedIn' && <button className="secondary" onClick={() => { run('local') }}>{m.local}</button>}
+          <button className="secondary" onClick={() => { run('preferences') }}>{m.preferences}</button>
           <label className="lify-clear"><input type="checkbox" checked={clear}
             onChange={(event) => { setClear(event.currentTarget.checked) }} />{m.clearLabel}</label>
         </>}

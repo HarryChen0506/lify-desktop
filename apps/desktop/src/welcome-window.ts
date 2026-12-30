@@ -85,7 +85,7 @@ export async function openWelcomeWindow(locale: DesktopLocale, operations: Welco
   if ('enterprise' in operations) {
     ipcMain.handle(WELCOME_IPC.enterprise, (event, action: unknown) => {
       assertSender(event)
-      if (action !== 'read' && action !== 'start' && action !== 'reopen' && action !== 'cancel'
+      if (action !== 'preferences' && action !== 'read' && action !== 'start' && action !== 'reopen' && action !== 'cancel'
         && action !== 'open' && action !== 'clear' && action !== 'local'
         && action !== 'switch' && action !== 'logout' && action !== 'temporary' && action !== 'reconnect') {
         throw new Error('Lify: invalid login action')

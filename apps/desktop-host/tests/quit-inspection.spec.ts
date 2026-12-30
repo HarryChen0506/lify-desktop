@@ -103,3 +103,22 @@ describe('Desktop Host quit inspection', () => {
     await expect(inspect()).rejects.toThrow('Host is stopping')
   })
 })
+
+it('lists queued sessions, jobs and active schedules without command lines or prompts', async () => {
+  const owner = agent('example')
+  owner.inbox.nextStep.push({})
+  agents.push(owner)
+  jobs.set(owner.id, ['running', 'completed'])
+  ctx.provide('schedule', { catalog: async () => [
+    { status: 'active', title: 'daily\nreview', prompt: 'private' },
+    { status: 'paused', title: 'inactive' },
+  ] } as never)
+  expect(await inspect(true)).toEqual({
+    activeTasks: true, scheduledTasks: true,
+    tasks: [
+      { kind: 'session', label: 'example' },
+      { kind: 'job', label: 'bash · bash-1' },
+      { kind: 'schedule', label: 'daily review' },
+    ],
+  })
+})

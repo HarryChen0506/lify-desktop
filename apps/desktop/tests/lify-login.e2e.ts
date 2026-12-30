@@ -1,4 +1,5 @@
 /** Exercise the built macOS shell and sandboxed welcome bridge using a private browser window. */
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -100,6 +101,19 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
       await launcher.press('Enter', { timeout: 5000 })
       await window.getByRole('menuitem', { name: en ? 'Settings' : '设置' }).press('Enter', { timeout: 4000 })
     }
+    async function addSchedule(target: typeof workspace) {
+      const created = await target.evaluate(async (rpcId) => {
+        const method = 'schedule/create'
+        const args = { title: '设备巡检', prompt: 'private instruction', timing: { kind: 'after', after_seconds: 3600 } }
+        const response = await fetch('/api/' + method, {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ type: 'client-request', rpcId, method, payload: { args: { request: args } } }),
+        })
+        const data: unknown = await response.json()
+        return JSON.stringify(data).includes('设备巡检')
+      }, randomUUID())
+      expect(created).toBe(true)
+    }
     await settings(workspace)
     await workspace.getByText('lin@example.invalid').waitFor({ timeout: 5000 })
     await workspace.getByText('技术中心 / 研发部').waitFor()
@@ -154,7 +168,28 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
       expect(await second.evaluate(() => localStorage.getItem('isolation'))).toBeNull()
       await second.evaluate(() => { localStorage.setItem('isolation', 'employee-b') })
       expect(readdirSync(data)).toHaveLength(2)
+      const notices = await app.evaluateHandle(({ dialog }) => {
+        const details: string[] = []
+        dialog.showMessageBox = async (first: Electron.BaseWindow | Electron.MessageBoxOptions, second?: Electron.MessageBoxOptions) => {
+          const options = second ?? first
+          details.push('detail' in options ? options.detail ?? '' : '')
+          return { response: details.length === 1 ? 0 : 1, checkboxChecked: false }
+        }
+        return details
+      })
+      await addSchedule(second)
+      await page.getByRole('button', { name: '切换账号' }).click()
+      await expect.poll(async () => (await notices.jsonValue()).length, { timeout: 8000 }).toBe(1)
+      const [message] = await notices.jsonValue()
+      expect(message).toContain('设备巡检')
+      expect(message).not.toContain('private instruction')
+      expect(await second.evaluate(() => localStorage.getItem('isolation'))).toBe('employee-b')
+      await expect.poll(() => second.evaluate(async rpcId => (await fetch('/api/schedule/catalog', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'client-request', rpcId, method: 'schedule/catalog', payload: { args: {} } }),
+      })).ok, randomUUID())).toBe(true)
       const again = await switchTo('engineer')
+      expect(await notices.jsonValue()).toHaveLength(2)
       expect(await again.evaluate(() => localStorage.getItem('isolation'))).toBe('employee-a')
       expect(await page.getByRole('checkbox').isChecked()).toBe(false)
       expect(existsSync(firstRoot)).toBe(true)
@@ -169,10 +204,35 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
       await reader.getByText('没有匹配的本地会话').waitFor({ timeout: 5000 })
     }
     if (language === 'en') {
+      await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find(w => w.webContents.getURL().startsWith('file:'))?.close() })
+      expect(page.isClosed()).toBe(false)
+      await workspace.close()
+      expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every(w => !w.isVisible()))).toBe(true)
+      await app.evaluate(({ app }) => { app.emit('activate', {}, false) })
+      await page.getByRole('button', { name: 'New workspace window' }).click()
+      const reopened = await onlineWindow()
+      await addSchedule(reopened)
+      const prompt = await app.evaluateHandle(({ dialog }) => {
+        const state = { shown: false, aborted: false }
+        dialog.showMessageBox = async (_parent: Electron.BaseWindow | Electron.MessageBoxOptions, options?: Electron.MessageBoxOptions) => {
+          state.shown = true
+          if (options?.signal) {
+            await new Promise<void>(resolve => options.signal?.addEventListener('abort', () => { resolve() }, { once: true }))
+            state.aborted = true
+          }
+          return { response: 1, checkboxChecked: false }
+        }
+        return state
+      })
+      await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+      await expect.poll(async () => (await prompt.jsonValue()).shown).toBe(true)
+      await app.evaluate(({ powerMonitor }) => { powerMonitor.emit('suspend') })
+      await expect.poll(async () => (await prompt.jsonValue()).aborted).toBe(true)
+      await expect.poll(() => reopened.isClosed()).toBe(true)
       portal.controls.unavailable = true
-      await page.evaluate(() => { window.dispatchEvent(new Event('offline')) })
-      await page.getByText('Online verification required').waitFor()
-      expect(workspace.isClosed()).toBe(true)
+      await app.evaluate(({ powerMonitor }) => { powerMonitor.emit('resume') })
+      await page.getByText('Online verification required').waitFor({ timeout: 15_000 })
+      await page.getByText(/Workspace interrupted/).waitFor()
       expect(app.windows()).toHaveLength(1)
       portal.controls.unavailable = false
       portal.controls.revoked = true
