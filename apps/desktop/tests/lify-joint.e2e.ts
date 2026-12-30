@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path'
 import { _electron, chromium, type Browser, type Page } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { z } from 'zod'
+import { preflight } from '../scripts/lify-preflight.ts'
 import { developmentRuntimeDirectory } from '../scripts/desktop-build-paths.mjs'
 import { writeDesktopLocaleCache } from '../src/locale-cache.ts'
 
@@ -18,7 +19,10 @@ const root = resolve(import.meta.dirname, '..')
 it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback inference', async () => {
   const child = fork(resolve(portal!, 'apps/api/src/modules/lify-desktop/joint-fixture.js'), [], {
     execArgv: [], execPath: process.env.LIFY_JOINT_NODE ?? process.execPath,
-    env: { LIFY_JOINT_DATABASE_URL: process.env.LIFY_JOINT_DATABASE_URL },
+    env: {
+      LIFY_JOINT_DATABASE_URL: process.env.LIFY_JOINT_DATABASE_URL,
+      ...(process.env.LIFY_JOINT_PROXY === '1' && { LIFY_JOINT_PROXY: '1', PATH: process.env.PATH }),
+    },
   })
   const exit = once(child, 'exit')
   onTestFinished(async () => {
@@ -55,13 +59,18 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
     "app.setPath('home', app.getAppPath())",
     "await import('./lib/main.js')",
   ].join('\n'))
+  const deployment = {
+    LIFY_ENV: 'dev', LIFY_CONFIG: manifest, LIFY_PORTALS: portals,
+    LIFY_DEV_SHA256: createHash('sha256').update(config).digest('hex'),
+  }
+  expect(preflight(deployment, home)).toBe('ok:desktop-dev')
+  expect(await request('preflight:' + manifest)).toBe('ok:portal-dev')
   const launch = () => _electron.launch({
     executablePath, args: [home], timeout: 15_000,
     env: {
       DSH_DESKTOP_PRIMARY_RUNTIME_DIR: developmentRuntimeDirectory(),
       DSH_DESKTOP_DSH_DIR: join(root, '.desktop-build/development/project'),
-      LIFY_ENV: 'dev', LIFY_CONFIG: manifest, LIFY_PORTALS: portals,
-      LIFY_DEV_SHA256: createHash('sha256').update(config).digest('hex'),
+      ...deployment,
     },
   })
   const chrome = await chromium.launch({ channel: 'chrome', env: { HOME: home } })
@@ -159,6 +168,7 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
   await request('hold')
   await send('Hold stream')
   await expect.poll(async () => (await state()).streams, { timeout: 8000 }).toBe(1)
+  await workspace.getByText('Partial reply').first().waitFor()
   await workspace.getByRole('button', { name: 'Stop generating' }).click()
   await expect.poll(async () => (await state()).usage[1]?.status).toBe('cancelled')
   expect((await state()).streams).toBe(0)
@@ -353,6 +363,24 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
   await input.press('Enter')
   await second.getByText('Search complete internal').first().waitFor({ timeout: 15_000 })
   expect((await state()).searches).toBe(1)
+  await expect.poll(async () => (await state()).usage.at(-1)?.status).toBe('success')
+  const afterSearch = await state()
+  await second.getByRole('button', { name: 'Account menu' }).press('Enter')
+  await second.getByRole('menuitem', { name: 'Feedback' }).press('Enter')
+  await page.getByRole('button', { name: /About Lify/ }).click()
+  for (const [action, label, search] of [
+    ['degradeSearch', 'Check connection', 'failed'], ['restoreSearch', 'Check again', 'ok'],
+  ] as const) {
+    const probes = z.number().parse(await request(action))
+    rmSync(output, { force: true })
+    await page.getByRole('button', { name: label }).click()
+    await page.getByRole('button', { name: 'Export diagnostics' }).click()
+    await expect.poll(() => request('probes')).toBe(probes + 1)
+    await page.getByText('Diagnostics exported.').waitFor()
+    expect(JSON.parse(readFileSync(output, 'utf8'))).toMatchObject({ checks: { search } })
+    expect(await state()).toEqual(afterSearch)
+  }
+  await back.click()
   await switchAccount()
   await browser.getByText('切换账号').click()
   await login('joint0', nextPassword)
@@ -367,8 +395,14 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
   expect(await page.getByRole('button', { name: 'Feedback' }).count()).toBe(0)
   await back.click()
   expect((await feedback()).posts).toBe(7)
-  await expect.poll(() => app.windows().length).toBe(2)
-  const reader = app.windows().find(w => w !== page)!
+  async function offlineWindow(account: Page) {
+    await expect.poll(() => app.windows().length, { timeout: 15_000 }).toBe(2)
+    const window = app.windows().find(w => w !== account)!
+    await window.getByRole('textbox', { name: 'Local draft' }).waitFor()
+    return window
+  }
+  await expect.poll(() => again.isClosed(), { timeout: 15_000 }).toBe(true)
+  const reader = await offlineWindow(page)
   await reader.getByRole('textbox', { name: 'Local draft' }).fill('Offline sample')
   await reader.getByRole('button', { name: /Hello/ }).first().waitFor()
   await app.close()
@@ -377,8 +411,7 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
   restored.setDefaultTimeout(15_000)
   app.context().setDefaultTimeout(15_000)
   await restored.getByText('Offline mode').waitFor()
-  await expect.poll(() => app.windows().length).toBe(2)
-  const offline = app.windows().find(w => w !== restored)!
+  const offline = await offlineWindow(restored)
   expect(await offline.getByRole('textbox', { name: 'Local draft' }).inputValue()).toBe('Offline sample')
   await request('online')
   await restored.getByRole('button', { name: 'Reconnect' }).click()
@@ -396,6 +429,7 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
   await app.evaluate(({ powerMonitor }) => { powerMonitor.emit('suspend'); powerMonitor.emit('resume') })
   await restored.getByText('This account lacks access. Contact your administrator.').waitFor()
   expect(returned.isClosed()).toBe(true)
+  expect(await request('prune')).toBe(true)
 })
 
 async function reviewFeedback(chrome: Browser, employee: Page, origin: string, password: string, id: string,
@@ -432,11 +466,18 @@ async function reviewFeedback(chrome: Browser, employee: Page, origin: string, p
   await manager.getByRole('button', { name: 'English' }).click()
   await manager.getByRole('tab', { name: 'Feedback' }).click()
   await manager.getByPlaceholder('Feedback or request ID').fill(problem)
+  const filtered = manager.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return url.origin + url.pathname === list && url.searchParams.get('reference') === problem
+  })
   await manager.getByRole('button', { name: 'Filter' }).click()
+  expect((await filtered).status()).toBe(200)
   const buttons = manager.getByRole('button', { name: 'Details' })
   await expect.poll(() => buttons.count()).toBe(1)
   await manager.getByText(id, { exact: true }).first().waitFor()
+  const opened = manager.waitForResponse(detail)
   await buttons.click()
+  expect((await opened).status()).toBe(200)
   const drawer = manager.getByRole('dialog')
   await drawer.getByText('Synthetic feedback diagnostics screenshot').waitFor()
   await drawer.getByText('joint0@example.invalid').waitFor()
@@ -456,7 +497,11 @@ async function reviewFeedback(chrome: Browser, employee: Page, origin: string, p
     }
   }
   await drawer.getByPlaceholder(/Internal note/).fill('Internal update')
+  const saved = manager.waitForResponse(detail + '/actions')
   await drawer.getByRole('button', { name: 'Save update' }).click()
+  const receipt = await saved
+  expect(receipt.status()).toBe(200)
+  expect(await receipt.json()).toMatchObject({ data: { revision: 2 } })
   await drawer.getByText('Internal update', { exact: true }).waitFor()
   const update = (revision: number, status: string) => platform.request.post(detail + '/actions', {
     headers: { Origin: origin }, data: { revision, status },

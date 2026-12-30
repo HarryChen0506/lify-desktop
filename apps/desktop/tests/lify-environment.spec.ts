@@ -1,10 +1,11 @@
 /** Deployment validation and installed profiles use synthetic private addresses only. */
-import { createHash } from 'node:crypto'
+import { createHash, generateKeyPairSync } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
+import { preflight } from '../scripts/lify-preflight.ts'
 import { verifyLifyPackage } from '../scripts/verify-lify-package.ts'
 import { createElectronBuilderConfig } from '../scripts/electron-builder-config.mjs'
 import { lifyIdentities, loadLifyDeployment, parseLifyManifest, type LifyEnvironment } from '../src/lify-environment.ts'
@@ -196,4 +197,25 @@ it.each(['valid', 'wrong-environment', 'feed', 'policy', 'changed-api'])('checks
   const expected = scenario === 'wrong-environment' ? loadLifyDeployment(fixture('dev').env) : deployment
   if (scenario === 'valid') await verifyLifyPackage(home, expected)
   else await expect(verifyLifyPackage(home, expected)).rejects.toThrow('Lify:')
+})
+
+it('requires a pinned dev registration and verification key before joint acceptance', () => {
+  const { env, home, manifest } = fixture('dev')
+  const registration = { ...manifest, clientId: 'lify-desktop-dev', audience: 'lify-api-dev' }
+  function check(input: object) {
+    writeFileSync(env.LIFY_CONFIG!, JSON.stringify(input))
+    env.LIFY_DEV_SHA256 = pin(input)
+    return preflight(env, home)
+  }
+  expect(preflight({ LIFY_ENV: 'dev' }, home)).toBe('missing:deployment')
+  expect(check({ ...registration, issuer: registration.portal + 'other' })).toBe('failed:portal-root')
+  expect(check(manifest)).toBe('failed:registration')
+  expect(check(registration)).toBe('missing:verification-key')
+  const verificationKey = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'der' }).toString('base64')
+  expect(check({ ...registration, verificationKey })).toBe('ok:desktop-dev')
+  expect(preflight({ ...env, LIFY_MOCK_AUTH: '1' }, home)).toBe('failed:dev')
+  expect(preflight({ ...env, LIFY_ENV: 'test' }, home)).toBe('failed:dev')
+  expect(preflight({ ...env, LIFY_DEV_SHA256: 'invalid' }, home)).toBe('failed:deployment-or-directory')
+  mkdirSync(join(home, '.lify-desktop-dev'))
+  expect(preflight(env, home)).toBe('failed:legacy-directory')
 })

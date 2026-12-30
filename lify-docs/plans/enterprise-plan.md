@@ -1,6 +1,6 @@
 # Lify 企业版分期开发计划
 
-**Portal 5.1 至 5.4 已完成，相关功能通过 [6.1 本地联合验收](enterprise-acceptance.md#本地联合验收)。** 本地已覆盖反馈提交和管理处理，开发及测试内网联调和 6.2 发布验收仍待完成。参见[44 项决策与任务映射](enterprise-decisions.md)、[交接及本机证据](enterprise-handoff.md)。
+**Portal 5.1 至 5.4 已完成，相关功能通过 [6.1 本地联合验收](enterprise-acceptance.md#本地联合验收)。** 本地已覆盖反馈提交和管理处理，并完成[开发内网验收准备](enterprise-acceptance.md#开发内网验收准备)。开发及测试内网联调和 6.2 发布验收仍待完成。参见[44 项决策与任务映射](enterprise-decisions.md)、[交接及本机证据](enterprise-handoff.md)。
 
 ## 当前进度与下一步
 
