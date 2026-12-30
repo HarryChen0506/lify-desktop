@@ -21,6 +21,12 @@
 
 开发版的模型和插件覆盖配置位于 `harness-home/profiles/desktop/cordis.patch.yml`，桌面设置位于 `electron-user-data/desktop/settings.json`。两条路径均相对于启动日志中显示的数据根目录。官方客户端的 Harness 数据目录默认是 `~/.dsh`。
 
+## 企业登录开发准备
+
+第 3.1 步只完成方案确认。[第 3.2 步](../plans/enterprise-plan.md#桌面客户端与模拟服务)计划在源码 dev 下显式启用本地模拟 Portal，候选开关为 `LIFY_MOCK_AUTH=1`，目前尚未实现。日常命令保持不变。模拟服务只用回环地址、独立目录和虚构身份，不能连接真实 Portal 或生产模型。源码 test 及所有安装包均不得接受该开关。
+
+上面的三类目录描述当前启动行为。企业登录接入后，按[工作区隔离规则](../design/enterprise-account.md#本地数据与切换账号)新建用户数据，禁止自动导入旧目录。
+
 ## 构建与启动
 
 从仓库根目录执行。按[上游开发指南](../../docs/development.zh.md)准备 Node.js 和 pnpm，首次检出先运行 `pnpm install --frozen-lockfile`。
@@ -90,7 +96,7 @@ node --input-type=module -e 'import {readFileSync} from "node:fs"; import {creat
 
 签名构建沿用[平台签名配置](../../apps/desktop/packaging/README.md)，将 `DSH_DESKTOP_APP_ID` 设为所选环境的 ID，移除上游更新源与强制升级策略。生产仅允许受保护任务在干净提交上设置 `CI=true` 和 `LIFY_PROTECTED_RELEASE=1`，使用签名包且 macOS 不可跳过公证。任务权限、签名凭证和审核摘要由发布系统保护，环境变量本身不能证明授权。
 
-产物位于 `apps/desktop/.desktop-build/targets/<目标>/lify/<环境>/` 下。打包冒烟检查读取 `app.asar` 中的应用身份和清单，拒绝混入上游更新策略或资源目录中的更新源文件。核对打包日志中的提交、配置版本、摘要和签名状态。[分发方案](../design/environments.md#首版手动更新)另行讨论。测试版和正式版分别检查关于页、数据目录、升级保留和卸载互不影响。撤回时只使用同环境且数据兼容的旧签名版本。
+产物位于 `apps/desktop/.desktop-build/targets/<目标>/lify/<环境>/` 下。打包冒烟检查读取 `app.asar` 中的应用身份和清单，拒绝混入上游更新策略或资源目录中的更新源文件。核对打包日志中的提交、配置版本、摘要和签名状态。一期按[手动分发方案](../design/environments.md#首版手动更新)交付。测试版和正式版分别检查关于页、数据目录、升级保留和卸载互不影响。撤回时只使用同环境且数据兼容的旧签名版本。
 
 ### macOS 测试版手动升级验收
 

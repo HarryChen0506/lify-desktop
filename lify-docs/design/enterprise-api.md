@@ -1,0 +1,85 @@
+# Lify 桌面登录与业务接口
+
+第 3.1 步已确定交互和协议方向。下列路由、字段拼写、错误码及样例是第 3.2 步制作模拟服务的草案，Portal 尚未提供这些桌面接口。真实接入前应以同一组脱敏请求、响应和失败样例验证两端。配置来源见[环境方案](environments.md)，用户行为见[企业账号方案](enterprise-account.md)。
+
+## 客户端登记
+
+子系统编码为 `lify-desktop`。每套环境以对应 Portal 根地址为 `issuer`，API 固定为同源 `/api`，不使用客户端密钥。标识已选定，仍需在 Portal 登记并核对部署清单。旧 Web 子系统 `lify` 的授权桥、共享密钥和会话均不得复用。
+
+| 环境 | 应用 | client_id | audience |
+| --- | --- | --- | --- |
+| dev | Lify Dev | `lify-desktop-dev` | `lify-api-dev` |
+| test | Lify Test | `lify-desktop-test` | `lify-api-test` |
+| prod | Lify | `lify-desktop` | `lify-api` |
+
+设备使用每个安装环境持久化的随机 ID，升级保留。设备信息可含名称、系统及版本、架构、客户端版本、首次登录及最近活跃时间。设备 ID 仅用于管理，不代替凭证，不采集硬件序列号或 MAC 地址。
+
+## 浏览器与 Host
+
+以下路径均相对 `/api/lify`。浏览器使用 Portal 自己的登录会话，桌面 Host 使用专用授权。OAuth 端点保留标准字段，设计参考 [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) 和 [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700)。当前 HTTP 部署的限制见[登录保护](environments.md#ip-直连与登录保护)。
+
+1. Host 生成一次性随机 `state` 和 PKCE 校验值，只监听 `127.0.0.1` 临时端口。回调固定为 `http://127.0.0.1:{port}/oauth/callback`。浏览器打开 `GET /auth/authorize`，带 `response_type=code`、`client_id`、`redirect_uri`、`state`、`code_challenge` 和 `code_challenge_method=S256`。受众由同环境客户端登记约束。
+2. Portal 校验客户端、回调和权限，完成必要的改密、员工确认及设备选择。成功只回传 `code` 和 `state`，取消返回授权错误和原状态。无效回调地址不得重定向。授权码从签发起 60 秒有效。
+3. Host 匹配当前尝试、路径和状态，通过 `POST /auth/token` 提交表单 `grant_type=authorization_code`、`code`、`client_id`、相同的 `redirect_uri` 和 `code_verifier`。服务端校验环境、授权、PKCE 和回调，原子消费授权码。过期、重放、跨环境和不匹配均拒绝。
+4. 成功响应含 `token_type`、`access_token`、`expires_in`（默认 7200 秒）和 `refresh_token`。两种令牌均不透明。Host 读取 `GET /auth/me` 及 `GET /client/config`，验证权限后才允许打开工作区。浏览器结果页提示返回客户端，不强关标签页。
+5. 刷新使用同一令牌端点及 `grant_type=refresh_token`、`client_id`、`refresh_token`。Portal 轮换并检测旧令牌重放。主动退出通过 `POST /auth/revoke` 幂等撤销当前设备会话。Portal 对每次受保护请求检查当前会话和授权。
+
+一次授权等待 5 分钟，重复点击复用当前尝试，重新打开浏览器不延长等待。取消、超时、替换或应用关闭时停止监听，迟到回调和响应不能恢复身份。回环受阻时提示检查终端策略。不得将密码、授权码、校验值、完整回调 URL、令牌写入日志、诊断、模型请求或会话记录。错误响应和代理访问日志也须脱敏。
+
+## 业务接口与数据
+
+| 拟议方法与路径 | 最小用途及校验 |
+| --- | --- |
+| `GET /auth/me` | 返回本人资料和最终权限。无效会话与明确拒绝应可区分，不能把空资料当作授权成功。 |
+| `GET /auth/session` | 轻量检查会话、使用权限、配置版本以及离线凭证是否需要更新。检查本身不延长活跃期。 |
+| `GET /client/config` | 返回版本化的[动态配置](environments.md#固定与动态配置)，不返回供应商密钥。 |
+| `GET /auth/devices` | 仅本人设备，含当前设备标记、最近活跃时间、有效状态及上限。 |
+| `POST /auth/devices/:id/revoke`、`POST /auth/devices/revoke-others` | 校验归属，分别退出本人指定设备、当前设备以外的全部设备。 |
+| `POST /auth/portal-link` | 为允许的目标页申请短期一次性访问标识，绑定目标账号。需浏览器另行登录并匹配，标识不能建立登录态。 |
+| `POST /feedback` | 本人提交[意见反馈](enterprise-capabilities.md#意见反馈与诊断)，关联脱敏问题编号。 |
+| `GET /admin/members`、`GET /admin/devices`、`POST /admin/sessions/:id/revoke` | Portal 管理端查询授权和设备，撤销指定会话。全设备撤销、授权变更及反馈处理也须逐次鉴权和审计。 |
+
+普通成功响应沿用 Portal 的 `ok` 和 `data`，无返回值可仅含 `ok`。响应头沿用 `x-request-id`。以下为虚构的 `/auth/me` 数据，`userId`、`displayName`、`position` 分别映射 Portal 的 `id`、`name`、`title`。不新增 `username`。
+
+```json
+{
+  "ok": true,
+  "data": {
+    "user": {
+      "userId": "example-user",
+      "displayName": "示例员工",
+      "employeeNo": "E001",
+      "email": "employee@example.invalid",
+      "position": "工程师",
+      "avatarUrl": null,
+      "primaryDepartmentId": "d1",
+      "departments": [
+        { "id": "d1", "name": "研发部", "path": "技术中心 / 研发部", "isPrimary": true },
+        { "id": "d2", "name": "项目组", "path": "项目组", "isPrimary": false }
+      ]
+    },
+    "permissions": { "canUseLify": true, "canManageLify": false }
+  }
+}
+```
+
+## 错误与重试
+
+普通失败响应沿用 `ok: false`、`message`、`requestId` 和可选 `details`，建议用 `details.code` 承载稳定业务码。客户端按错误码本地化，显示问题编号，不透传堆栈。OAuth 错误保留 `error` 等协议字段，模型网关保留 OpenAI 错误及 SSE 格式，均不包普通业务响应。
+
+| 失败情形或拟议业务码 | 客户端动作 |
+| --- | --- |
+| 取消、授权码过期或已用、状态或 PKCE 不匹配 | 终止本次登录，允许重新发起。强制改密留在 Portal。 |
+| `DEVICE_LIMIT_EXCEEDED` | 授权页选择要下线的设备，不能自动淘汰。 |
+| `ACCESS_TOKEN_EXPIRED` | 合并并发刷新，避免多窗口重复消费。 |
+| `REFRESH_TOKEN_EXPIRED`、`SESSION_EXPIRED` | 结束失效会话，重新授权。 |
+| `SESSION_REVOKED`、`ACCOUNT_DISABLED`、`LIFY_ACCESS_DENIED` | 停止任务，退出并提示原因。禁止退回离线模式。 |
+| `CLIENT_VERSION_UNSUPPORTED` | 提示版本不兼容及升级途径，不自动执行安装。 |
+| `RATE_LIMITED`、`SERVICE_UNAVAILABLE` | 遵守 429 的 `Retry-After`，临时故障保留凭证，按离线条件处理。 |
+| 模型不可用、无模型权限、额度不足 | 分别提示选择获准模型、更新授权列表或联系管理员。禁止擅自切换外部模型。 |
+
+认证 API 单次超时 15 秒。普通只读查询仅对临时故障最多重试两次，依次等待 2 秒、5 秒，服务端要求更长等待时遵守其限制。该超时不套用于模型流式响应。换票或刷新确认未发送时可在有效期内重试，发送后结果不确定则重新授权，不重放旧凭证。未来可扩展幂等恢复。
+
+## 联调前待核对
+
+先用模拟样例固定设备信息传递、达到上限时的授权事务、业务错误与 OAuth 错误映射、员工活跃信号、离线凭证与配置签名格式、公钥轮换及时间回拨处理。模型调用授权、反馈附件限制、管理端路由和 HTTP 传输保护需与 Portal 维护者及 IT 核对。不能把当前 Portal 浏览器的 Cookie 登录接口直接当作上述端点。

@@ -11,8 +11,12 @@
 | 产品需求 | [企业版需求](product/requirements.md) | 产品定位、桌面启动基线和验收结果 |
 | 技术设计 | [三套内网环境与分发](design/environments.md) | 内网 IP 直连、打包选择、应用隔离和更新策略 |
 | 技术设计 | [企业账号与管理后台](design/enterprise-account.md) | Portal 登录、账号切换、权限和模型服务 |
+| 技术设计 | [桌面登录与业务接口](design/enterprise-api.md) | 三套身份、授权流程、接口草案、错误与重试 |
+| 技术设计 | [模型网关与用量](design/enterprise-model-gateway.md) | 内外网模型、流式请求及计量 |
+| 技术设计 | [桌面能力与运行规则](design/enterprise-capabilities.md) | 后台任务、联网、扩展、反馈和诊断 |
+| 开发计划 | [第 3.1 步决策记录](plans/enterprise-decisions.md) | 44 项已确认决策与任务编号 |
 | 开发计划 | [企业版分期计划](plans/enterprise-plan.md) | 交付顺序、试点验收、发布和回退 |
-| 开发计划 | [企业版开发交接](plans/enterprise-handoff.md) | 第一期第 2 步检查点、验收范围和下一步 |
+| 开发计划 | [企业版开发交接](plans/enterprise-handoff.md) | 第 3.1 步结论、第 3.2 步入口及未验收范围 |
 | 工程维护 | [本地开发](engineering/development.md) | 数据目录、构建启动、环境清单、打包和 PR 检查 |
 | 工程维护 | [同步上游](engineering/upstream-sync.md) | 更新 master、验证同步分支和合并到 dev |
 | 品牌资源 | [应用图标与 Logo 原稿](logo/README.zh.md) | 设计源文件、使用位置和资源生成命令 |

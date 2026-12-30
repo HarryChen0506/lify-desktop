@@ -1,11 +1,11 @@
 # Lify 企业版开发交接 · 2026-12-30
 
-分支 `feature/enterprise-login`。代码检查点 `878396a96`，前一检查点 `50f0abea4` 包含开发与测试数据隔离和 UI 热更新。当前停在第一期第 2 步。macOS 本机功能验收通过，Windows 只做了本地预检，企业登录还未接入。
+分支 `feature/enterprise-login`。已完成[环境隔离及桌面热更新](../engineering/development.md#构建与启动)。第 3.1 步方案讨论已结束，下一步是第 3.2 步。macOS 本机功能验收通过，Windows 只做了本地预检，企业登录还未接入。
 
 ## 新会话从这里开始
 
 1. 阅读根目录 `AGENTS.md` 和 [Lify 文档索引](../README.zh.md)，运行 `git status -sb` 和 `git log -3 --oneline` 核对现场。日常开发用 `pnpm run dev`，测试环境用 `LIFY_ENV=test pnpm run dev`。源码启动拒绝 prod。
-2. 先看[分期计划](enterprise-plan.md)的当前进度，再按需阅读[环境方案](../design/environments.md)、[企业账号方案](../design/enterprise-account.md)和[本地开发指南](../engineering/development.md)。只修改 Lify。Portal 中的 `lify` 属于旧 Web 子系统 `agent-works`，不能沿用其身份或换票逻辑。客户端下载方案另议。
+2. 先看[分期计划](enterprise-plan.md)的当前进度，再按需阅读[环境方案](../design/environments.md)、[企业账号方案](../design/enterprise-account.md)和[本地开发指南](../engineering/development.md)。只修改 Lify。Portal 中的 `lify` 属于旧 Web 子系统 `agent-works`，不能沿用其身份或换票逻辑。一期手动分发。
 3. 本机三套入口在 Git 忽略的 `apps/desktop/.lify/portals.json`，API 为同源 `/api`。同目录的 `*.draft.json` 缺少正式配置，不能直接出包。不要将真实地址、配置摘要、凭证或验收产物提交到仓库。
 
 ## 已验证和未验证
@@ -19,7 +19,8 @@
 
 ## 接下来
 
-- 若继续第 2 步，待用户明确允许使用 Windows 主机后，先读 [Windows 打包与签名说明](../../apps/desktop/windows-signing/README.md)，核对工具链。在 Windows 上用有效测试清单运行 `pnpm --dir apps/desktop run check:package win-x64 --unsigned`，再运行 `pnpm --dir apps/desktop run package:win:x64:unsigned`。ARM64 使用相应架构。实测并装、快捷方式、卸载注册、会话隔离、升级和回退。还需在正式签名包上复验。
-- 若 Windows 继续暂缓，建议先讨论第 3 步的桌面登录接口。需确认签发方、公开客户端 ID、受众、授权回调、刷新与撤销、用户资料和传输保护方案。未确认前不要使用真实员工凭证，也不要自行修改 Portal。
+1. 阅读[44 项决策](enterprise-decisions.md)、[任务及验收](enterprise-plan.md#桌面客户端与模拟服务)和[接口草案](../design/enterprise-api.md)。本轮只更新文档。下一次开发从 3.2 的脱敏接口样例和模拟 Portal 开始，先验证一次授权成功及一次取消后迟到回调，再扩充异常矩阵。模拟开关尚不可用。
+2. 完成 Lify 模拟验收后，另行安排 Portal。当前不修改 `agent-portal` 或 `agent-works`，不复用旧 Web 子系统。真实账号、模型联调与试点在两端完成且[传输保护](../design/environments.md#ip-直连与登录保护)通过后进行。普通 HTTP 仅用于受控测试身份和虚构数据。
+3. Windows 仍暂缓，不启动虚拟机。获准使用 Windows 主机后，先读[Windows 打包与签名说明](../../apps/desktop/windows-signing/README.md)，核对工具链及测试清单。x64 依次运行 `pnpm --dir apps/desktop run check:package win-x64 --unsigned` 和 `pnpm --dir apps/desktop run package:win:x64:unsigned`，ARM64 使用对应架构。复验并装、快捷方式、卸载注册、会话隔离、升级和回退，正式签名包另验。
 
 代码入口在 `apps/desktop/`。环境校验和目录选择见 `src/lify-environment.ts`、`src/lify-profile.ts`，主进程与 Host 配置见 `src/main.ts`，打包和归档检查见 `scripts/package-target.ts`、`scripts/electron-builder-config.mjs`、`scripts/verify-lify-package.ts`。快速回归可执行 `pnpm exec vitest run apps/desktop/tests/lify-environment.spec.ts apps/desktop/tests/lify-development.spec.ts`。

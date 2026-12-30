@@ -11,8 +11,12 @@ Start with the [product requirements and desktop baseline](product/requirements.
 | Product requirements | [Enterprise requirements](product/requirements.md) | Product goals, desktop startup baseline and results |
 | Technical design | [Intranet environments and distribution](design/environments.md) | Direct IP access, build targets, application isolation and updates |
 | Technical design | [Enterprise accounts and administration](design/enterprise-account.md) | Portal sign-in, account switching, permissions and model access |
+| Technical design | [Desktop sign-in and business APIs](design/enterprise-api.md) | Client registrations, authorization, proposed endpoints, errors and retries |
+| Technical design | [Model gateway and usage](design/enterprise-model-gateway.md) | Internal and external models, streaming and metering |
+| Technical design | [Desktop capabilities](design/enterprise-capabilities.md) | Background tasks, network access, extensions, feedback and diagnostics |
+| Planning | [Step 3.1 decisions](plans/enterprise-decisions.md) | 44 agreed decisions mapped to delivery tasks |
 | Planning | [Phased delivery plan](plans/enterprise-plan.md) | Delivery order, pilot acceptance, rollout and rollback |
-| Planning | [Enterprise handoff](plans/enterprise-handoff.md) | Phase 1 step 2 checkpoint, verification scope and next steps |
+| Planning | [Enterprise handoff](plans/enterprise-handoff.md) | Step 3.1 outcome, step 3.2 starting point and outstanding checks |
 | Engineering | [Local development](engineering/development.md) | Data directories, builds, startup and PR checks |
 | Engineering | [Upstream sync](engineering/upstream-sync.md) | Updating master, testing the sync branch and merging into dev |
 | Branding | [Application icons and logo artwork](logo/README.md) | Source files, usage and asset generation |
