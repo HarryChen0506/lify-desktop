@@ -1,5 +1,6 @@
 /** Select local test defaults or platform release settings without changing the caller's environment. */
 
+import { loadLifyDeployment } from '../src/lify-environment.ts'
 import { accessSync, constants, statSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -78,7 +79,10 @@ export function loadDesktopPackageEnvironment(platform, environment = process.en
     return PUBLIC_SETTING.test(name) || publicPlatformSetting.test(name)
   })
   if (preset !== undefined) {
-    if (settings.DSH_DESKTOP_AUTO_UPDATE_ENV !== preset) throw new Error('desktop package: preset deployment must match its name')
+    if (environment.LIFY_ENV !== undefined && environment.LIFY_ENV !== (preset === 'production' ? 'prod' : 'test')) {
+      throw new Error('Lify: signing preset does not match LIFY_ENV')
+    }
+    if (environment.LIFY_ENV === undefined && settings.DSH_DESKTOP_AUTO_UPDATE_ENV !== preset) throw new Error('desktop package: preset deployment must match its name')
     if (platform !== 'linux' && !options.unsigned && (platform === 'darwin' || !options.prepareOnly)) {
       const filename = platform === 'win32' ? 'windows-signing.env' : 'macos-signing.env'
       Object.assign(settings, readSettings(join(dirname(dirname(path)), 'secrets', filename),
@@ -124,20 +128,26 @@ function requireReadableFile(environment, name) {
  */
 export function validateDesktopPackageEnvironment(environment, target, options = {}) {
   resolveDesktopTargetBuildPaths(environment, target.platform, target.arch)
-  resolveDesktopAppId(environment)
+  const appId = resolveDesktopAppId(environment)
+  const enterprise = environment.LIFY_ENV !== undefined
+  if (enterprise) {
+    const deployment = loadLifyDeployment({ ...environment, DSH_DESKTOP_UNSIGNED: options.unsigned ? '1' : '0',
+      DSH_DESKTOP_MACOS_SKIP_NOTARIZATION: options.skipNotarization ? '1' : '0' })
+    if (appId !== deployment.identity.appId) throw new Error('Lify: signing identity does not match deployment')
+  }
   resolveNpmRegistry(environment)
   if (target.platform === 'linux') {
-    if (!options.unsigned) {
+    if (!enterprise && !options.unsigned) {
       resolveDesktopPolicyEnvironment(environment)
       resolveDesktopAutoUpdateConfig(environment, target.platform, target.arch)
     }
     return
   }
-  if (target.platform !== 'darwin' || !options.unsigned) resolveDesktopPolicyEnvironment(environment)
+  if (!enterprise && (target.platform !== 'darwin' || !options.unsigned)) resolveDesktopPolicyEnvironment(environment)
   if (target.platform === 'darwin') resolveMacOSPackageSettings(environment)
   else resolveWindowsPackageSettings(environment)
   if (options.unsigned) return
-  if (!options.prepareOnly) resolveDesktopAutoUpdateConfig(environment, target.platform, target.arch)
+  if (!enterprise && !options.prepareOnly) resolveDesktopAutoUpdateConfig(environment, target.platform, target.arch)
   if (target.platform === 'win32') {
     if (!options.prepareOnly) createWindowsTokenSigner({
       certificateFile: environment.DSH_DESKTOP_WINDOWS_CER_FILE,

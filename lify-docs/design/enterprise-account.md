@@ -13,7 +13,7 @@
 | Lify 桌面端 | [原生欢迎页](../../apps/desktop/src/client/WelcomePage.tsx)、[账号通信](../../apps/desktop/src/account-backend.ts)、[账号菜单与设置](../../packages/client/ui-settings-account/src/client) | 新增 Cordis 企业账号插件，提取共用登录状态和展示接口，按企业发行配置装配 |
 | 模型及外部能力 | [DeepSeek 鉴权](../../packages/account/deepseek-auth/README.zh.md)同时服务模型、搜索等能力 | 保留上游供应商实现，企业身份只用于指定内网服务，二期增加企业模型网关 |
 
-Portal 已有 Web 子系统授权桥，换票依赖服务端共享密钥。桌面客户端按公开客户端接入，复用 Portal 后端的用户、部门和权限判断，不携带该密钥。开发种子数据中的 `lify` 子系统需逐环境核实，保留原有 Web 入口，另行登记桌面客户端及回调规则。
+Portal 已有 Web 子系统授权桥，换票依赖服务端共享密钥。桌面客户端按公开客户端接入，复用 Portal 后端的用户、部门和权限判断，不携带该密钥。Portal 中已有的 `lify` 子系统属于独立的旧 Web 项目 `agent-works`。桌面版单独登记客户端、受众和回调规则，不复用该项目的入口、授权或会话。
 
 ## 登录与会话
 

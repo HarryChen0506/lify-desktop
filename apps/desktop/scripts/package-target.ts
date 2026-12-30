@@ -1,5 +1,8 @@
 /** Build one release target with matching Electron and dsh architecture. */
 
+import { loadLifyDeployment } from '../src/lify-environment.ts'
+import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
@@ -357,11 +360,16 @@ async function main(): Promise<void> {
   if (invocation.skipNotarization) {
     process.stdout.write('desktop package: skipping notarization and stapling; internal debugging only, not qualified for distribution or update publishing\n')
   }
-  const environment = (target.platform !== 'win32' && invocation.unsigned)
+  const deployment = loadLifyDeployment({ ...process.env, DSH_DESKTOP_UNSIGNED: invocation.unsigned ? '1' : '0',
+    DSH_DESKTOP_MACOS_SKIP_NOTARIZATION: invocation.skipNotarization ? '1' : '0' })
+  if (invocation.requestedBuildVersion === AUTOMATIC_BUILD_VERSION) throw new Error('Lify: specify an explicit build version')
+  const environment = invocation.unsigned
     ? localUnsignedPackageEnvironment()
     : loadDesktopPackageEnvironment(target.platform, process.env, APP_ROOT, {
       unsigned: invocation.unsigned, prepareOnly: invocation.prepareOnly,
     })
+  if (!invocation.unsigned && environment.DSH_DESKTOP_APP_ID !== deployment.identity.appId) throw new Error('Lify: signing configuration must match the selected app ID')
+  environment.DSH_DESKTOP_APP_ID = deployment.identity.appId
   const productVersion = packageVersion(join(APP_ROOT, 'package.json'), 'desktop package')
   // Release settings come from the selected configuration files, so the version this run publishes is an
   // argument; the environment variable below only carries it to the child processes that build.
@@ -376,6 +384,7 @@ async function main(): Promise<void> {
   }
   process.stdout.write(`desktop package: ${target.name} builds ${buildVersion}${buildVersion === productVersion ? '' : ` for product version ${productVersion}`}\n`)
   const packaged = readDesktopBuildCommit(REPOSITORY_ROOT)
+  if (deployment.manifest.environment === 'prod' && packaged.dirty) throw new Error('Lify: production requires a clean checkout')
   Object.assign(environment, desktopBuildCommitEnvironment(packaged))
   const secrets = Object.entries(environment).filter(([name]) => /KEY|SECRET|TOKEN|PASSWORD|APPLE_ID/iu.test(name)).map(([, value]) => value ?? '')
   const run = createPackagingRun(join(APP_ROOT, '.desktop-build', 'packaging-runs'), {
@@ -403,6 +412,17 @@ async function main(): Promise<void> {
     } else {
       await packagingStep(run.directory, target.platform === 'linux' ? 'linux-package' : 'windows-package', () => packageTarget(invocation, environment, run), secrets)
     }
+    if (!invocation.directory && !invocation.prepareOnly) {
+      const output = desktopArtifactOutput(desktopTargetBuildPaths(target.name, environment), invocation)
+      const extension = { darwin: 'dmg', win32: 'exe', linux: 'AppImage' }[target.platform]
+      const name = deployment.identity.productName.replaceAll(' ', '-')
+      const filename = `${name}-${buildVersion}-${target.name}${output.suffix}.${extension}`
+      const hash = createHash('sha256')
+      for await (const chunk of createReadStream(join(output.directory, filename))) hash.update(chunk)
+      recordPackagingEvent(run.directory, { type: 'lify-installer', filename, sha256: hash.digest('hex'),
+        environment: deployment.manifest.environment, revision: deployment.manifest.revision, digest: deployment.digest,
+        signed: !invocation.unsigned })
+    }
     success = true
   } catch (error) {
     process.stderr.write(`${packagingErrorDetails(error, secrets)}\n`)
@@ -416,7 +436,7 @@ async function main(): Promise<void> {
   if (success && target.platform === 'darwin' && !invocation.directory && !invocation.prepareOnly) {
     const paths = desktopTargetBuildPaths(target.name, environment)
     const output = desktopArtifactOutput(paths, invocation)
-    const filename = `deepseek-harness-${buildVersion}-mac-${target.arch}${output.suffix}.dmg`
+    const filename = `${deployment.identity.productName.replaceAll(' ', '-')}-${buildVersion}-mac-${target.arch}${output.suffix}.dmg`
     console.log(`DMG: ${join(output.directory, filename)}`)
   }
 }
@@ -569,6 +589,16 @@ export async function packageTarget(
     desktopElectronBuilderArguments(target, false, artifact), artifact.format === 'zip'
       ? { ...electronBuilderEnv, ELECTRON_BUILDER_COMPRESSION_LEVEL: String(mac?.zipCompressionLevel) }
       : electronBuilderEnv)
+  if (environment.LIFY_ENV !== undefined) {
+    const build = () => signedStage('artifacts', () => execute(desktopElectronBuilderArguments(target, invocation.directory), electronBuilderEnv))
+    if (target.platform === 'darwin' && !invocation.unsigned && !invocation.skipNotarization) {
+      await withMacOSNotarizationProxy(mac?.notarizationProxy, build, undefined, undefined, proxyEvent)
+    } else await build()
+    await execute(['exec', 'tsx', 'scripts/smoke-packaged-runtime.ts',
+      ...(invocation.unsigned ? ['--unsigned'] : []), ...(invocation.skipNotarization ? ['--skip-notarization'] : [])], targetEnv)
+    if (run) recordPackagingEvent(run.directory, { type: 'artifacts', directory: artifactsRoot })
+    return
+  }
   if (target.platform === 'darwin' && !invocation.unsigned && !invocation.skipNotarization && !invocation.directory) {
     await execute([
       ...desktopElectronBuilderArguments(target, true),

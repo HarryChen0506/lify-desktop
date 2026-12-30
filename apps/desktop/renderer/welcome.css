@@ -74,6 +74,10 @@ body {
 }
 
 .titlebar {
+  text-align: center;
+  font-size: 12px;
+  line-height: 36px;
+  color: var(--dsw-alias-label-secondary);
   flex: 0 0 36px;
   app-region: drag;
 }

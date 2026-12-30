@@ -3,6 +3,7 @@ import type { AccountView, SignInAttemptId } from '@deepseek-ai/dsh-deepseek-acc
 
 import { installLinuxCaption } from './linux-caption.ts'
 import { contextBridge, ipcRenderer } from 'electron'
+import { lifyLocale } from './lify-locale.ts'
 import { resolveDesktopLocale } from './locale.ts'
 import { WELCOME_IPC, type WelcomeApi, type WelcomeNotice, type WelcomeSaveResult } from './welcome-api.ts'
 
@@ -11,7 +12,7 @@ const locale = process.argv.find(argument => argument.startsWith(prefix))?.slice
 if (locale === undefined) throw new Error('desktop welcome: missing window locale')
 if (process.platform === 'linux') installLinuxCaption(locale)
 const api: WelcomeApi = {
-  ...resolveDesktopLocale(locale),
+  ...lifyLocale(resolveDesktopLocale(locale), process.argv.findLast(arg => arg.startsWith('--lify-product='))?.slice('--lify-product='.length)),
   analytics: async (eventName, attributes) => {
     if (await api.analyticsEnabled()) await ipcRenderer.invoke(WELCOME_IPC.analytics, eventName, attributes)
   },

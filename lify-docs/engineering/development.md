@@ -2,7 +2,7 @@
 
 ## 数据目录
 
-源码启动默认使用 dev。要在独立目录联调，在启动命令前指定 `LIFY_ENV=test`。选择仅影响本机启动和数据目录，尚未接入企业服务。启动器在构建前拒绝 prod、空值及其他未知值。安装包规划见[环境命名规则](../design/environments.md#环境命名规则)。
+源码启动默认使用 dev。要在独立目录联调，在启动命令前指定 `LIFY_ENV=test`。已登记 Portal 时，主进程和 Host 使用所选环境的入口。企业登录尚未接入。启动器在构建前拒绝 prod、空值及其他未知值。安装包名称见[环境命名规则](../design/environments.md#环境命名规则)。
 
 | 本地环境 | 数据根目录 | macOS 启动包 | 主进程、渲染进程、Host 默认调试端口 |
 | --- | --- | --- | --- |
@@ -67,6 +67,53 @@ Windows 覆盖率分片各自创建临时目录，使用 `icacls /inheritance:e`
 
 以上分级仅用于本仓库的 dev PR。GitHub 是否强制执行取决于 dev 的分支保护设置。发布前还须验证目标平台，排队取消不能视为通过。
 
-## 企业版环境规划
+## 企业版环境配置与打包
 
-现有本地启动步骤继续用于开发基线。企业版拟在打包时选择开发、测试或生产内网，详见[三套内网环境与分发方案](../design/environments.md)。
+日常执行 `pnpm run dev`。未登记地址时也能开发界面。将三套 Portal 入口登记在本机 `apps/desktop/.lify/portals.json`，或用 `LIFY_PORTALS` 指定绝对路径。文件是包含 `dev`、`test`、`prod` 三个字符串字段的 JSON 对象，每个值包含协议、地址、显式端口和入口路径。使用三个不同的主机，开发环境可用 `localhost` 或 `127.0.0.1`。该目录由 Git 忽略，新机器须另行配置。源码启动将所选入口和同源 API 根地址分别通过 `LIFY_PORTAL` 和 `LIFY_API` 传给 Host。未配置下载路径时，“关于”不显示下载入口。修改后重启主进程。
+
+企业打包必须同时提供注册表、`LIFY_ENV`、`LIFY_CONFIG` 指向的单环境 JSON 文件绝对路径和对应的审核摘要。源码联调也可以加载完整清单。清单只允许以下字段，均为字符串。
+
+| 字段 | 取值 |
+| --- | --- |
+| `environment`、`appId` | `dev` 对应 `com.lify.desktop.dev`，`test` 对应 `com.lify.desktop.test`，`prod` 对应 `com.lify.desktop` |
+| `revision`、`clientId`、`audience` | 配置版本、Portal 登记的桌面公开客户端和目标服务标识 |
+| `portal`、`issuer`、`api` | 已登记的 Portal 入口、与其同源的签发方地址和同源 `/api` 根地址。API 不带末尾斜线，禁止凭证、查询串和片段 |
+| `downloadPath` | 当前三套清单均省略该字段。分发方案待定。测试和生产保留可选的同源目录路径，必须以斜线开头和结尾，不接受空值或外部链接 |
+
+审核人员核对清单后，在可信机器执行以下命令，得到按文件键序压缩 JSON 的 SHA-256。将结果单独保存到对应发布任务的 `LIFY_DEV_SHA256`、`LIFY_TEST_SHA256` 或 `LIFY_PROD_SHA256`。构建任务不得从待打包文件自行生成审核值。
+
+```sh
+node --input-type=module -e 'import {readFileSync} from "node:fs"; import {createHash} from "node:crypto"; console.log(createHash("sha256").update(JSON.stringify(JSON.parse(readFileSync(process.env.LIFY_CONFIG,"utf8")))).digest("hex"))'
+```
+
+配置完成后，在 Apple Silicon 上执行 `pnpm --dir apps/desktop run check:package mac-arm64 --unsigned` 预检，执行 `pnpm --dir apps/desktop run package:mac:arm64:unsigned` 生成内部测试包。Windows x64 对应 `win-x64` 和 `package:win:x64:unsigned`。完整打包前先停止源码监听，或在独立的工作区副本打包。打包脚本用锁定版本 Electron 自带的校验表验证缓存，缓存未命中时仍需下载对应架构的压缩包。
+
+签名构建沿用[平台签名配置](../../apps/desktop/packaging/README.md)，将 `DSH_DESKTOP_APP_ID` 设为所选环境的 ID，移除上游更新源与强制升级策略。生产仅允许受保护任务在干净提交上设置 `CI=true` 和 `LIFY_PROTECTED_RELEASE=1`，使用签名包且 macOS 不可跳过公证。任务权限、签名凭证和审核摘要由发布系统保护，环境变量本身不能证明授权。
+
+产物位于 `apps/desktop/.desktop-build/targets/<目标>/lify/<环境>/` 下。打包冒烟检查读取 `app.asar` 中的应用身份和清单，拒绝混入上游更新策略或资源目录中的更新源文件。核对打包日志中的提交、配置版本、摘要和签名状态。[分发方案](../design/environments.md#首版手动更新)另行讨论。测试版和正式版分别检查关于页、数据目录、升级保留和卸载互不影响。撤回时只使用同环境且数据兼容的旧签名版本。
+
+### macOS 测试版手动升级验收
+
+使用独立的 macOS 测试用户或临时用户目录。两个版本共用测试环境清单和应用 ID `com.lify.desktop.test`。保留旧 DMG，在打包命令末尾追加 `--build-version 0.4.0-rc.1.20261230.1` 可为 `0.4.0-rc.1` 构建更高版本。产品版本变化时按[版本规则](../../apps/desktop/packaging/README.md#release-versions)调整。
+
+1. 安装旧版并同时运行 Lify Dev 和 Lify Test。确认两个 Host 进程的 API 和数据根目录分别对应 dev 和 test，在两个窗口写入同名但不同值的本地存储项。
+2. 保持开发版运行，退出测试版。记录 `~/.lify-test` 中的文件路径和内容摘要，包括桌面设置和 Host 配置。从新版 DMG 整体替换原路径的应用包，核对版本和应用 ID。启动前比对数据，启动后检查两个窗口仍能读回各自的值。
+3. 退出测试版，再次记录文件摘要。仅将 `Lify Test.app` 移出安装目录，确认测试数据未变、开发版仍可用。重装同一新版，验证设置和本地存储仍可读取。此流程不覆盖第三方清理工具主动删除用户数据的情况。
+
+### macOS 旧开发目录迁移与测试版回退
+
+**开发目录迁移**　退出所有开发实例，将 `~/.lify-desktop-dev` 完整备份到两个开发目录之外，核对文件清单和内容。确认 `~/.lify-dev` 不存在后，将旧目录整体改名为 `~/.lify-dev`。运行 `pnpm run dev`，核对启动日志中的路径、桌面设置和一段已有会话。若验证失败，退出应用并保留迁移后的目录副本，再从备份恢复旧路径。不要让新旧路径同时存在。
+
+**冲突验收**　在临时用户目录中分别构造新旧目录并存、目标目录仅含无关文件、目标路径为符号链接三种情况。确认开发启动器在构建前退出，两个目录或链接目标的内容未变。处理冲突时先备份，再将不使用的目录移出原路径，禁止合并覆盖。
+
+**测试版回退**　先确认旧版能读取新版的数据格式。在新版完成一段测试对话，退出后备份 `~/.lify-test`。核对旧 DMG 的摘要、签名和测试版应用 ID，保留新版应用包并在原安装路径换回旧版。启动前比对数据目录，启动后核对版本、测试 API、桌面设置及历史对话的提问和回复。相同源码的两个构建只能验证应用替换和数据保留，不能据此判断旧版能否读取升级后的数据库。
+
+### macOS 测试版与候选正式版并装验收
+
+本机功能验收可使用单独授权的一次性构建副本生成的未签名候选 DMG。候选包使用正式应用身份和数据目录，须在临时用户目录中运行，禁止分发或作为更新源。验收后清理构建副本。
+
+正式发布验收使用同一提交的测试 DMG 和受保护发布任务生成的候选正式 DMG。核对发布记录中的摘要、应用签名和候选包公证结果。使用独立测试用户，不复制员工数据。独立 Electron 测试程序只能预检目录和单实例锁，不能替代候选正式包。
+
+1. 在同一应用程序目录安装 `Lify Test.app` 和 `Lify.app`，核对应用 ID 分别为 `com.lify.desktop.test` 和 `com.lify.desktop`。从 Finder 先启动测试版，再启动正式版。重复打开各应用，确认只激活对应实例。
+2. 核对两个窗口和关于页，检查两个 Host 的 API 和数据路径。测试版只用 `~/.lify-test`，正式版只用 `~/.lify`。写入同名不同值的本地存储项，分别创建可识别的模拟会话。
+3. 单独退出一版，确认另一版仍能工作。两版均退出后反序启动，检查各自的原值和历史会话，确认另一版的会话不可见。记录两个版本、应用 ID、签名结果和数据隔离证据。

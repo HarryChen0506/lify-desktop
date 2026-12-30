@@ -175,7 +175,7 @@ export function Welcome({ api }: { api: WelcomeApi }) {
 
   return <>
     {notice !== undefined && <Toast text={notice === 'session-expired' ? m.welcomeSessionExpired : m.welcomeCredentialsReset} onDone={dismissNotice} />}
-    <div className="titlebar" aria-hidden="true" />
+    <div className="titlebar">{m.welcomeTitle !== m.aboutProduct && m.welcomeTitle}</div>
     <main className="welcome" aria-labelledby={heading}>
       <img className="brand" src="assets/welcome-brand.svg" alt={m.welcomeBrand} width="112" height="40" />
       <div id="tagline" className="tagline" hidden={page !== 'entry'}>

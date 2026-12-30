@@ -7,7 +7,9 @@ import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update
 import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
-import { watchFile, unwatchFile } from 'node:fs'
+import { resolveLifyProfile } from './lify-profile.ts'
+import { lifyLocale } from './lify-locale.ts'
+import { mkdirSync, readFileSync, watchFile, unwatchFile } from 'node:fs'
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { adoptMovedAppImage, installLinuxAppImageEntry } from './linux-appimage-entry.ts'
@@ -77,6 +79,34 @@ import { hasLinuxTrayHost, hasLinuxTrayItem } from './linux-tray.ts'
 import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 
+function initializeLify() {
+  if (!app.isPackaged && process.env.LIFY_ENV === undefined) return undefined
+  try {
+    const metadata: unknown = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8'))
+    const profile = resolveLifyProfile(app.isPackaged, metadata, process.env, app.getPath('home'))
+    if (profile.legacy && app.isPackaged) {
+      dialog.showErrorBox(profile.productName, '正在沿用 ~/.lify-desktop-dev。迁移前请退出应用并备份该目录。\nUsing ~/.lify-desktop-dev. Quit and back it up before migrating.')
+    }
+    if (profile.legacy) console.warn('Lify: using ~/.lify-desktop-dev. Back up the directory before migrating to ~/.lify-dev.')
+    mkdirSync(profile.userData, { recursive: true, mode: 0o700 })
+    app.setName(profile.productName)
+    if (process.platform === 'win32') app.setAppUserModelId(profile.appId)
+    app.setPath('userData', profile.userData)
+    app.setPath('sessionData', profile.userData)
+    if (app.isPackaged) {
+      delete process.env.LIFY_CONFIG
+      delete process.env.LIFY_PORTALS
+    }
+    Object.assign(process.env, profile.host)
+    return profile
+  } catch (error) {
+    console.error('Lify startup failed', error)
+    dialog.showErrorBox('Lify', '请检查环境配置及数据目录，或重新安装对应环境的 Lify。\nCheck the deployment and data directories or reinstall the matching Lify package.')
+    process.exit(1)
+  }
+}
+
+const lify = initializeLify()
 let appImageWork = Promise.resolve()
 let canMoveImage = (): boolean => true
 
@@ -105,7 +135,7 @@ const rendererConsole = new RendererConsoleTail()
 
 // Platform-conventional logs directory (macOS ~/Library/Logs/<name>, otherwise under userData);
 // set before ready so the first fatal report already resolves under it.
-app.setAppLogsPath()
+app.setAppLogsPath(lify && join(lify.root, 'logs'))
 
 if (process.platform === 'linux' && app.isPackaged) {
   app.on('browser-window-created', (_event, window) => {
@@ -114,7 +144,7 @@ if (process.platform === 'linux' && app.isPackaged) {
 }
 
 function currentDesktopLocale(): ReturnType<typeof resolveDesktopLocale> {
-  return resolveDesktopLocale(windowsLanguage ?? app.getLocale())
+  return lifyLocale(resolveDesktopLocale(windowsLanguage ?? app.getLocale()), lify?.productName)
 }
 /** Quit without the task confirmation; the caller has already decided the application must stop. */
 function quitWithoutConfirmation(): void {
@@ -327,9 +357,17 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
       sandbox: true,
       webSecurity: true,
       webviewTag: primary,
+      additionalArguments: lify ? ['--lify-manual-updates'] : [],
       devTools: true,
     },
   })
+  if (primary && lify) {
+    window.setTitle(currentDesktopLocale().messages.welcomeTitle)
+    window.on('page-title-updated', (event, title) => {
+      event.preventDefault()
+      window.setTitle(`${currentDesktopLocale().messages.welcomeTitle} — ${title}`)
+    })
+  }
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
     return { action: 'deny' }
@@ -427,7 +465,7 @@ async function main(): Promise<void> {
     && 'dshDesktopUpdateChannel' in manifest && manifest.dshDesktopUpdateChannel === 'develop' ? 'develop' : 'stable'
   const desktopSettings = await readDesktopSettings(app.getPath('userData'), defaultChannel)
   void pruneCrashReports(app.getPath('logs'))
-  const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
+  const journalDirectory = lify ? undefined : process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
   const updateJournal = journalDirectory === undefined ? undefined : new DesktopUpdateJournal(journalDirectory, app.getVersion())
   const resources = runtimeResources()
   const paths = resolveDesktopPaths()
@@ -465,7 +503,9 @@ async function main(): Promise<void> {
     signal: loginShellRead.signal,
   }).then((result) => {
     for (const failure of result.failures) console.warn(`desktop login shell: ${failure.shell} failed (${failure.reason})`)
-    return result.environment
+    if (!lify) return result.environment
+    const inherited = Object.fromEntries(Object.entries(result.environment).filter(([key]) => !/^LIFY_/iu.test(key)))
+    return { ...inherited, ...lify.host }
   })
   let hostEnvironment: NodeJS.ProcessEnv = process.env
   const prepareHostEnvironment = async (): Promise<void> => { hostEnvironment = await loginShell }
@@ -509,6 +549,7 @@ async function main(): Promise<void> {
   const systemLanguages = app.getPreferredSystemLanguages()
   let locale = windowsLanguage === undefined
     ? resolveDesktopStartupLocale(null, systemLanguages) : resolveDesktopLocale(windowsLanguage)
+  locale = lifyLocale(locale, lify?.productName)
   windowsLanguage = locale.id
   let mandatoryPolicy: DesktopMandatoryUpdatePolicy | undefined
   let mandatoryUI: DesktopMandatoryUpdateWindow | undefined
@@ -540,9 +581,24 @@ async function main(): Promise<void> {
   // Copy comes from the same locale as the update prompts so the dialog
   // chrome and its content never mix languages.
   const showAbout = async (): Promise<void> => {
-    await ordinaryMessageBox({ type: 'info', title: locale.messages.aboutMenu, message: locale.messages.aboutProduct,
-      detail: formatDesktopMessage(locale.messages.aboutVersion, { version: app.getVersion() }),
-      buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
+    const details = [formatDesktopMessage(locale.messages.aboutVersion, { version: app.getVersion() })]
+    if (lify?.portal && lify.api) details.push(`Portal  ${lify.portal}`, `API  ${lify.api}`)
+    if (lify?.manifest) {
+      details.push(`${lify.environment} · ${lify.manifest.revision}`)
+      if (manifest && typeof manifest === 'object' && 'dshBuildCommit' in manifest) details.push(String(manifest.dshBuildCommit))
+    }
+    const buttons = [locale.messages.updateAcknowledge]
+    if (lify?.download) buttons.push(locale.messages.updateDownload)
+    const result = await ordinaryMessageBox({ type: 'info', title: locale.messages.aboutMenu, message: locale.messages.welcomeTitle,
+      detail: details.join('\n'), buttons, cancelId: 0 })
+    if (result.response === 1 && lify?.download) {
+      try { await shell.openExternal(lify.download) }
+      catch (error) {
+        console.error('Lify: cannot open download page', error)
+        await ordinaryMessageBox({ type: 'error', title: locale.messages.updateFailedTitle,
+          message: locale.messages.mandatoryAddress, detail: lify.download, buttons: [locale.messages.updateAcknowledge] })
+      }
+    }
   }
   const commandManager = new DesktopCommandManager({
     resources: process.resourcesPath,
@@ -875,7 +931,7 @@ async function main(): Promise<void> {
     return state
   }
 
-  const updateSchedule = new DesktopUpdateSchedule(updates, resolveDesktopUpdateScheduleConfig(process.env))
+  const updateSchedule = new DesktopUpdateSchedule(updates, resolveDesktopUpdateScheduleConfig(lify ? {} : process.env))
 
   const downloadUpdate = async (version: string, revision = updates.revision): Promise<DesktopUpdateState> => {
     void track('desktop_upgrade_click', {})
@@ -1004,7 +1060,7 @@ async function main(): Promise<void> {
     const current = resolveDesktopStartupLocale(next, systemLanguages)
     writeDesktopLocaleCache(app.getPath('userData'), current.id)
     if (current.id === locale.id) return
-    locale = current
+    locale = lifyLocale(current, lify?.productName)
     platformView.notifyLocaleChanged()
     windowsLanguage = locale.id
     refreshApplicationMenu()
@@ -1015,6 +1071,7 @@ async function main(): Promise<void> {
   })
   let channelRequests = 0
   const changeChannel = async (channel: unknown, unlock: boolean): Promise<DesktopChannelChangeResult> => {
+    if (lify) throw new Error('Lify: manual updates only')
     if (!isDesktopUpdateChannel(channel)) throw new Error('desktop update: unsupported channel')
     if (channelState === undefined) throw new Error('desktop update: settings are not initialized')
     if (channel === 'nightly' && !channelState.unlocked && !unlock) {
@@ -1154,6 +1211,7 @@ async function main(): Promise<void> {
   let policyAuthenticationQueued = false
   /** Present check results only while their captured channel revision remains current. */
   const openUpdatePrompt = (manual = false): Promise<void> => {
+    if (lify) return showAbout()
     if (channelState?.error !== undefined) {
       return showConfigurationError()
     }
@@ -1293,6 +1351,7 @@ async function main(): Promise<void> {
   }
 
   const automaticCheck = (): void => {
+    if (lify) return
     if (!quitting) void mandatoryPolicy?.check('foreground-or-resume').catch((error: unknown) => { console.error(error) })
     if (!quitting) void updateSchedule.check().catch((error: unknown) => { console.error(error) })
   }
@@ -1358,7 +1417,7 @@ async function main(): Promise<void> {
     }
   }
   const applicationItems = (): MenuItemConstructorOptions[] => [
-    process.platform === 'win32' || process.platform === 'linux'
+    lify || process.platform === 'win32' || process.platform === 'linux'
       ? { label: currentDesktopLocale().messages.aboutMenu,
         click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } }
       : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
@@ -1366,9 +1425,9 @@ async function main(): Promise<void> {
     shortcuts.settingsMenuItem(currentDesktopLocale().messages.settingsMenu,
       enteredWorkspace && !isMandatory(), () => { focusPrimaryWindow() }),
     { type: 'separator' },
-    { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
-    ...process.platform === 'darwin' || process.platform === 'win32'
-      || (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE && process.getuid?.() !== 0)
+    ...lify ? [] : [{ label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } }],
+    ...!lify && (process.platform === 'darwin' || process.platform === 'win32'
+      || (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE && process.getuid?.() !== 0))
       ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
     { type: 'separator' },
     ...development ? [
@@ -1701,7 +1760,7 @@ async function main(): Promise<void> {
     const state = await readWelcomeState()
     if (isQuitting() || backend.state.phase !== 'ready') return
     nativeTheme.themeSource = state.themePreference
-    locale = resolveDesktopStartupLocale(state.localePreference, systemLanguages)
+    locale = lifyLocale(resolveDesktopStartupLocale(state.localePreference, systemLanguages), lify?.productName)
     writeDesktopLocaleCache(app.getPath('userData'), locale.id)
     windowsLanguage = locale.id
     refreshApplicationMenu()
@@ -1713,14 +1772,14 @@ async function main(): Promise<void> {
       await enterWorkspace()
     }
   }
-  if (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE) {
+  if (!lify && process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE) {
     appImageWork = appImageWork.then(async () => {
       if (process.env.APPIMAGE) await installLinuxAppImageEntry(appImageDataHome(), process.env.APPIMAGE, process.resourcesPath)
     }).catch((error: unknown) => {
       console.warn('Could not register the Linux AppImage desktop entry. Check desktop-file-utils (update-desktop-database) and XDG data directory permissions.', error)
     })
     await appImageWork
-  } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
+  } else if (!lify && (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1')) app.setAsDefaultProtocolClient('dsh')
 
   focusPrimaryWindow = (secondLaunch = false) => {
     if (quitting) return
@@ -1751,7 +1810,7 @@ async function main(): Promise<void> {
 
   app.on('open-url', (event, url) => {
     event.preventDefault()
-    if (url === 'dsh://open' || url === 'dsh://open/') focusPrimaryWindow()
+    if (!lify && (url === 'dsh://open' || url === 'dsh://open/')) focusPrimaryWindow()
   })
 
   app.on('activate', (_event, hasVisibleWindows) => {
@@ -1812,9 +1871,9 @@ async function main(): Promise<void> {
   mainWindow = createMainWindow()
   if (typeof manifest !== 'object' || manifest === null) throw new Error('desktop policy: invalid application manifest')
   const developmentPolicy = app.isPackaged ? undefined : process.env.DSH_DESKTOP_MANDATORY_UPDATE_CONFIG
-  const policyInput: unknown = app.isPackaged
-    ? ('dshMandatoryUpdatePolicy' in manifest ? manifest.dshMandatoryUpdatePolicy : undefined)
-    : developmentPolicy === undefined ? undefined : JSON.parse(developmentPolicy) as unknown
+  let policyInput: unknown
+  if (!lify && app.isPackaged && 'dshMandatoryUpdatePolicy' in manifest) policyInput = manifest.dshMandatoryUpdatePolicy
+  if (!lify && developmentPolicy !== undefined) policyInput = JSON.parse(developmentPolicy)
   const policyConfig = resolveDesktopPolicyConfig(policyInput, !app.isPackaged)
   if (policyConfig !== undefined) {
     if (policyConfig.authentication === 'feishu-test') {
@@ -1868,7 +1927,7 @@ async function main(): Promise<void> {
   publishUpdate(updateState)
 }
 
-const launchIdentity = process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE
+const launchIdentity = !lify && process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE
   ? { appImagePath: process.env.APPIMAGE, appVersion: app.getVersion() } : undefined
 const ownsDesktopInstance = claimDesktopSingleInstance(app, (data) => {
   if (!launchIdentity || !data || !canMoveImage()) {

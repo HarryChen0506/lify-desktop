@@ -14,8 +14,8 @@ import { createDesktopBrowserBridge } from './preload-browser.ts'
 import type { FileDragHandle } from '@deepseek-ai/dsh-util-file-drag'
 import { createSharedTextureClientExport } from './shared-texture/preload.ts'
 
-function createProductApi(): DshDesktopProductApi {
-  return {
+function createProductApi() {
+  const api: DshDesktopProductApi = {
     protocolVersion: 1,
     fileActions: {
       save: request => ipcRenderer.invoke(DESKTOP_IPC.fileSave, request) as Promise<FileSaveResult>,
@@ -87,6 +87,9 @@ function createProductApi(): DshDesktopProductApi {
       },
     },
   }
+  if (!process.argv.includes('--lify-manual-updates')) return api
+  const { updates: _updates, ...manual } = api
+  return manual
 }
 
 if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {

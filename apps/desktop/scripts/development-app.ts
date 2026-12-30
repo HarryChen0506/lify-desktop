@@ -41,7 +41,7 @@ export function prepareDevelopmentApp(options: DevelopmentAppOptions): string {
     CFBundleDisplayName: name,
     CFBundleExecutable: 'HarnessDev',
     CFBundleIconFile: 'Lify.icns',
-    CFBundleURLTypes: options.target === 'test' ? [] : [{ CFBundleURLName: name, CFBundleURLSchemes: ['dsh'], CFBundleTypeRole: 'Viewer' }],
+    CFBundleURLTypes: [],
   }
   const identity = JSON.stringify({ ...options, launcher, plist: readFileSync(join(source, 'Contents', 'Info.plist'), 'utf8'),
     values, icon: createHash('sha256').update(icon).digest('hex') })

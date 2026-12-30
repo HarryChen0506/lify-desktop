@@ -66,7 +66,7 @@ describe.skipIf(!existsSync(preload('preload-app')))('built sandboxed Desktop pr
         if (id !== 'electron') throw new Error(`sandbox cannot load ${id}`)
         return electron
       },
-      process: { argv: ['electron', '--dsh-welcome-locale=en'], isMainFrame: true },
+      process: { argv: ['electron', '--dsh-welcome-locale=en', '--lify-product=Lify Test', '--lify-manual-updates'], isMainFrame: true },
       location: new URL('dsh-app://app/'),
       navigation: new EventTarget(),
       URL,
@@ -78,6 +78,7 @@ describe.skipIf(!existsSync(preload('preload-app')))('built sandboxed Desktop pr
       expect(Object.keys((exposed.get('dshDesktop') as { textures: object }).textures)).toEqual(['onFrame'])
       // Frame forwarding offers fullscreen to plugins through the document's Fullscreen API; Desktop exposes no window control.
       expect(exposed.get('dshDesktop')).not.toHaveProperty('window')
+      expect(exposed.get('dshDesktop')).not.toHaveProperty('updates')
       const product = exposed.get('dshDesktop') as { deviceInfo(): Promise<string> }
       invoke.mockResolvedValueOnce('platform=darwin; memory_gib=32.0')
       await expect(product.deviceInfo()).resolves.toBe('platform=darwin; memory_gib=32.0')
@@ -92,7 +93,7 @@ describe.skipIf(!existsSync(preload('preload-app')))('built sandboxed Desktop pr
       bridge.onChange('zh')
       expect(send).toHaveBeenCalledWith('dsh-desktop:locale-changed', 'zh')
     } else {
-      expect(exposed.has('dshWelcome')).toBe(true)
+      expect(exposed.get('dshWelcome')).toHaveProperty('messages.welcomeTitle', 'Lify Test · Test environment')
       const bridge = exposed.get('dshWelcome') as { takeNotice(): Promise<unknown> }
       void bridge.takeNotice()
       expect(invoke).toHaveBeenCalledWith('dsh-welcome:take-notice')

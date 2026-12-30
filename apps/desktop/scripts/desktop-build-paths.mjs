@@ -52,11 +52,13 @@ export function desktopTargetBuildPaths(target, environment = process.env) {
   }
   const root = join(BUILD_ROOT, 'targets', target)
   const packed = join(root, 'packed')
+  if (environment.LIFY_ENV !== undefined && !['dev', 'test', 'prod'].includes(environment.LIFY_ENV)) throw new Error('Lify: invalid LIFY_ENV')
+  const output = environment.LIFY_ENV === undefined ? root : join(root, 'lify', environment.LIFY_ENV)
   return {
     root,
-    artifacts: join(root, 'artifacts'),
-    unsignedArtifacts: join(root, 'unsigned-artifacts'),
-    unnotarizedArtifacts: join(root, 'unnotarized-artifacts'),
+    artifacts: join(output, 'artifacts'),
+    unsignedArtifacts: join(output, 'unsigned-artifacts'),
+    unnotarizedArtifacts: join(output, 'unnotarized-artifacts'),
     runtime: join(root, 'runtime'),
     packageSet: join(root, 'package-set'),
     dsh: join(root, 'dsh'),
@@ -98,9 +100,10 @@ export function preparedElectronExecutable(directory, platform) {
  * Locate the executable and resources installed by electron-builder's directory target.
  * @param {string} artifacts Target artifact output directory.
  * @param {import('./desktop-build-paths.mjs').DesktopBuildTarget} target Desktop build target.
+ * @param {string} product Installed product name.
  * @returns {{ executable: string, resources: string }} Paths used to smoke the assembled application.
  */
-export function unpackedDesktopPaths(artifacts, target) {
+export function unpackedDesktopPaths(artifacts, target, product = 'DeepSeek Harness') {
   assertSupportedTarget(target)
   const directories = {
     'win-x64': 'win-unpacked', 'win-arm64': 'win-arm64-unpacked', 'linux-x64': 'linux-unpacked',
@@ -109,10 +112,10 @@ export function unpackedDesktopPaths(artifacts, target) {
   const directory = join(artifacts, directories[target])
   if (!target.startsWith('mac-')) {
     const windows = target.startsWith('win-')
-    return { executable: join(directory, windows ? 'DeepSeek Harness.exe' : 'deepseek-harness'), resources: join(directory, 'resources') }
+    return { executable: join(directory, windows ? `${product}.exe` : product.replaceAll(' ', '-').toLowerCase()), resources: join(directory, 'resources') }
   }
-  const root = join(directory, 'DeepSeek Harness.app', 'Contents')
-  return { executable: join(root, 'MacOS', 'DeepSeek Harness'), resources: join(root, 'Resources') }
+  const root = join(directory, `${product}.app`, 'Contents')
+  return { executable: join(root, 'MacOS', product), resources: join(root, 'Resources') }
 }
 
 /**

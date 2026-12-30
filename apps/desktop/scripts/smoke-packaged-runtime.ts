@@ -1,4 +1,6 @@
 /** Validate the assembled application, including native Office conversion outside ASAR. */
+import { verifyLifyPackage } from './verify-lify-package.ts'
+import { loadLifyDeployment } from '../src/lify-environment.ts'
 import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { desktopArtifactOutput, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths, unpackedDesktopPaths } from './desktop-build-paths.mjs'
@@ -12,7 +14,9 @@ const { values } = parseArgs({ options: { unsigned: { type: 'boolean', default: 
 const target = resolveDesktopBuildTarget()
 const windows = target.startsWith('win-')
 const artifacts = desktopArtifactOutput(paths, { unsigned: values.unsigned, skipNotarization: values['skip-notarization'] }).directory
-const { executable, resources } = unpackedDesktopPaths(artifacts, target)
+const deployment = process.env.LIFY_ENV === undefined ? undefined : loadLifyDeployment(process.env)
+const { executable, resources } = unpackedDesktopPaths(artifacts, target, deployment?.identity.productName)
+if (deployment) await verifyLifyPackage(resources, deployment)
 const descriptor = await verifyDesktopRuntime(paths.dsh, readDesktopRuntime(paths.dsh).release.version,
   resolveDesktopPackageTarget(target))
 if (windows && !values.unsigned) await verifyWindowsCode(dirname(executable))
