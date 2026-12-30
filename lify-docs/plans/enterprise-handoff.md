@@ -29,7 +29,7 @@
 
 ## 接下来
 
-1. 查看[模拟验收及脱敏样例](enterprise-acceptance.md)和[联调前待核对清单](../design/enterprise-api.md#联调前待核对)。[开发内网验收准备](enterprise-acceptance.md#开发内网验收准备)已覆盖两端离线预检、本机单层 Nginx、搜索健康检查及清理命令。[6.1-E 独立演练](enterprise-acceptance.md#61-e-本机独立演练)已在本机用虚构员工和隔离库验证，验收账号与临时凭证按批次重新生成。[6.1-F 本机环境核验](enterprise-acceptance.md#61-f-本机环境核验)已完成。继续前先复核批次状态，6.1-G 至 6.1-J 等待确认。重点检查代理上传限制、日志脱敏、附件访问和到期清理。
+1. 查看[模拟验收及脱敏样例](enterprise-acceptance.md)和[联调前待核对清单](../design/enterprise-api.md#联调前待核对)。[开发内网验收准备](enterprise-acceptance.md#开发内网验收准备)已覆盖两端离线预检、本机单层 Nginx、搜索健康检查及清理命令。[6.1-E 独立演练](enterprise-acceptance.md#61-e-本机独立演练)已在本机用虚构员工和隔离库验证，验收账号与临时凭证按批次重新生成。[6.1-F 本机环境核验](enterprise-acceptance.md#61-f-本机环境核验)和[6.1-G 本机认证与设备](enterprise-acceptance.md#61-g-本机认证与设备)已完成。默认浏览器分发待人工复核。继续前先复核批次状态及改密后的凭证，6.1-H 至 6.1-J 等待确认。重点检查代理上传限制、日志脱敏、附件访问和到期清理。
 2. 联调使用独立 MySQL、虚构员工和回环模拟供应商，不复用旧 Web 子系统。真实账号、模型联调与试点在两端完成且[传输保护](../design/environments.md#ip-直连与登录保护)通过后进行。普通 HTTP 仅用于受控测试身份和虚构数据。
 3. Windows 仍暂缓，不启动虚拟机。获准使用 Windows 主机后，先读[Windows 打包与签名说明](../../apps/desktop/windows-signing/README.md)，核对工具链及测试清单。x64 依次运行 `pnpm --dir apps/desktop run check:package win-x64 --unsigned` 和 `pnpm --dir apps/desktop run package:win:x64:unsigned`，ARM64 使用对应架构。复验并装、快捷方式、卸载注册、会话隔离、升级和回退，正式签名包另验。
 
