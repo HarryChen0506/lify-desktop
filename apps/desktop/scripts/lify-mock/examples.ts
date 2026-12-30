@@ -1,0 +1,33 @@
+/** Fictitious Portal responses shared by the source launcher and protocol tests. */
+export const employees = {
+  engineer: {
+    user: {
+      userId: 'mock-001', displayName: '林示例', employeeNo: 'E001', email: 'lin@example.invalid',
+      position: '工程师', avatarUrl: null, primaryDepartmentId: 'd1',
+      departments: [
+        { id: 'd1', name: '研发部', path: '技术中心 / 研发部', isPrimary: true },
+        { id: 'd2', name: '项目组', path: '项目组', isPrimary: false },
+      ],
+    },
+    permissions: { canUseLify: true, canManageLify: false },
+  },
+  manager: {
+    user: {
+      userId: 'mock-002', displayName: '陈示例', employeeNo: 'E002', email: 'chen@example.invalid',
+      position: '项目经理', avatarUrl: null, primaryDepartmentId: 'd2',
+      departments: [{ id: 'd2', name: '项目组', path: '项目组', isPrimary: true }],
+    },
+    permissions: { canUseLify: true, canManageLify: true },
+  },
+} as const
+
+/** Unsigned development data with no callable model or network provider. */
+export const config = {
+  environment: 'dev', version: 1, offlineHours: 8, deviceLimit: 5, models: [], defaultModel: null,
+} as const
+
+/** OAuth extensions used only when the browser cannot complete authorization. */
+export const refusals = {
+  denied: { error: 'access_denied', code: 'LIFY_ACCESS_DENIED' },
+  full: { error: 'access_denied', code: 'DEVICE_LIMIT_EXCEEDED' },
+} as const

@@ -1,6 +1,6 @@
 # Lify 企业版分期开发计划
 
-**第 3.1 步方案讨论已结束，尚未开始登录编码。** 下一项是 3.2，在 Lify 固定脱敏接口样例并实现本地模拟 Portal。完成桌面端模拟验收后再单独开发 Portal，最后真实联调。参见[44 项决策与任务映射](enterprise-decisions.md)、[交接及本机证据](enterprise-handoff.md)。
+**第 3.2 步已完成本地模拟，下一项是 3.3 登录插件和欢迎页。** [模拟 Portal](../engineering/development.md#企业登录开发准备) 独立运行，当前回调由测试程序接收，桌面端尚未登录。完成桌面端模拟验收后再单独开发 Portal，最后真实联调。参见[44 项决策与任务映射](enterprise-decisions.md)、[交接及本机证据](enterprise-handoff.md)。
 
 ## 当前进度与下一步
 

@@ -113,6 +113,10 @@ async function launchElectron(development: ReturnType<typeof resolveLifyDevelopm
 
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: { watch: { type: 'boolean', default: false }, 'skip-build': { type: 'boolean', default: false } } })
+  if (process.env.LIFY_MOCK_AUTH !== undefined) {
+    const { runMockPortal } = await import('./lify-mock/portal.ts')
+    return runMockPortal(process.env)
+  }
   const development = resolveLifyDevelopment(process.env.LIFY_ENV, homedir())
   console.log(`Lify: local environment=${development.environment}, data=${development.root}`)
   if (development.legacy) console.warn('Lify: retaining ~/.lify-desktop-dev for existing data. See lify-docs/engineering/development.md before migrating.')

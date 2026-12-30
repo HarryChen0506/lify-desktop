@@ -80,7 +80,7 @@ import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 
 function initializeLify() {
-  if (!app.isPackaged && process.env.LIFY_ENV === undefined) return undefined
+  if (!app.isPackaged && process.env.LIFY_ENV === undefined && process.env.LIFY_MOCK_AUTH === undefined) return undefined
   try {
     const metadata: unknown = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8'))
     const profile = resolveLifyProfile(app.isPackaged, metadata, process.env, app.getPath('home'))

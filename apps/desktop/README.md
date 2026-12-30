@@ -197,7 +197,7 @@ macOS and Linux GUI launches inherit only the session manager's environment, wit
 
 The development application menu offers Reload Page (Cmd+R on macOS, Ctrl+R elsewhere) and Restart App and Host. Restart waits for Host shutdown before relaunching Electron and starting a new Host; neither action rebuilds source files.
 
-From the repository root, use `pnpm run dev` to watch workspace clients and the welcome page or `pnpm run start` to launch existing artifacts. See the [development guide](../../lify-docs/engineering/development.md#修改界面) for watch coverage and restart requirements.
+From the repository root, use `pnpm run dev` to watch workspace clients and the welcome page or `pnpm run start` to launch existing artifacts. See the [development guide](../../lify-docs/engineering/development.md#修改界面) for watch coverage and restart requirements. For local enterprise login tests, see the [mock Portal guide](../../lify-docs/engineering/development.md#企业登录开发准备).
 
 `dev:desktop` builds the current Host, client bundles, Web frontend, and Electron shell, projects the built CLI and private Desktop Host packages with their workspace dependencies into a disposable desktop npm project, and launches Electron without resolving dsh from npm:
 

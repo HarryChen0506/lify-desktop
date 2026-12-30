@@ -1,6 +1,6 @@
 # Lify 企业版开发交接 · 2026-12-30
 
-分支 `feature/enterprise-login`。已完成[环境隔离及桌面热更新](../engineering/development.md#构建与启动)。第 3.1 步方案讨论已结束，下一步是第 3.2 步。macOS 本机功能验收通过，Windows 只做了本地预检，企业登录还未接入。
+分支 `feature/enterprise-login`。已完成[环境隔离及桌面热更新](../engineering/development.md#构建与启动)。第 3.2 步已完成本地回环验证，下一步是第 3.3 步。macOS 本机功能验收通过，Windows 只做了本地预检，企业登录还未接入。
 
 ## 新会话从这里开始
 
@@ -19,7 +19,7 @@
 
 ## 接下来
 
-1. 阅读[44 项决策](enterprise-decisions.md)、[任务及验收](enterprise-plan.md#桌面客户端与模拟服务)和[接口草案](../design/enterprise-api.md)。本轮只更新文档。下一次开发从 3.2 的脱敏接口样例和模拟 Portal 开始，先验证一次授权成功及一次取消后迟到回调，再扩充异常矩阵。模拟开关尚不可用。
+1. 从[第 3.3 步](enterprise-plan.md#桌面客户端与模拟服务)开始，先梳理 Electron、Host、欢迎页和工作区的启动顺序。按[44 项决策](enterprise-decisions.md)和[模拟接口](../design/enterprise-api.md#本地模拟样例)接入企业账号插件。当前[显式模拟模式](../engineering/development.md#企业登录开发准备)只启动服务。成功、取消后迟到回调、拒绝、满额、过期、重复换票及撤销已由回环测试覆盖。真实浏览器、桌面取消和超时仍须在 3.3 验收。
 2. 完成 Lify 模拟验收后，另行安排 Portal。当前不修改 `agent-portal` 或 `agent-works`，不复用旧 Web 子系统。真实账号、模型联调与试点在两端完成且[传输保护](../design/environments.md#ip-直连与登录保护)通过后进行。普通 HTTP 仅用于受控测试身份和虚构数据。
 3. Windows 仍暂缓，不启动虚拟机。获准使用 Windows 主机后，先读[Windows 打包与签名说明](../../apps/desktop/windows-signing/README.md)，核对工具链及测试清单。x64 依次运行 `pnpm --dir apps/desktop run check:package win-x64 --unsigned` 和 `pnpm --dir apps/desktop run package:win:x64:unsigned`，ARM64 使用对应架构。复验并装、快捷方式、卸载注册、会话隔离、升级和回退，正式签名包另验。
 

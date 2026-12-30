@@ -1,6 +1,6 @@
 # Lify 桌面登录与业务接口
 
-第 3.1 步已确定交互和协议方向。下列路由、字段拼写、错误码及样例是第 3.2 步制作模拟服务的草案，Portal 尚未提供这些桌面接口。真实接入前应以同一组脱敏请求、响应和失败样例验证两端。配置来源见[环境方案](environments.md)，用户行为见[企业账号方案](enterprise-account.md)。
+第 3.2 步已实现下列[本地模拟样例](#本地模拟样例)。其余接口仍为草案，Portal 尚未提供这些桌面接口。真实接入前应以同一组脱敏请求、响应和失败样例验证两端。配置来源见[环境方案](environments.md)，用户行为见[企业账号方案](enterprise-account.md)。
 
 ## 客户端登记
 
@@ -39,29 +39,22 @@
 | `POST /feedback` | 本人提交[意见反馈](enterprise-capabilities.md#意见反馈与诊断)，关联脱敏问题编号。 |
 | `GET /admin/members`、`GET /admin/devices`、`POST /admin/sessions/:id/revoke` | Portal 管理端查询授权和设备，撤销指定会话。全设备撤销、授权变更及反馈处理也须逐次鉴权和审计。 |
 
-普通成功响应沿用 Portal 的 `ok` 和 `data`，无返回值可仅含 `ok`。响应头沿用 `x-request-id`。以下为虚构的 `/auth/me` 数据，`userId`、`displayName`、`position` 分别映射 Portal 的 `id`、`name`、`title`。不新增 `username`。
+普通成功响应沿用 Portal 的 `ok` 和 `data`，无返回值可仅含 `ok`。响应头沿用 `x-request-id`。`userId`、`displayName`、`position` 分别映射 Portal 的 `id`、`name`、`title`。不新增 `username`。
 
-```json
-{
-  "ok": true,
-  "data": {
-    "user": {
-      "userId": "example-user",
-      "displayName": "示例员工",
-      "employeeNo": "E001",
-      "email": "employee@example.invalid",
-      "position": "工程师",
-      "avatarUrl": null,
-      "primaryDepartmentId": "d1",
-      "departments": [
-        { "id": "d1", "name": "研发部", "path": "技术中心 / 研发部", "isPrimary": true },
-        { "id": "d2", "name": "项目组", "path": "项目组", "isPrimary": false }
-      ]
-    },
-    "permissions": { "canUseLify": true, "canManageLify": false }
-  }
-}
-```
+## 本地模拟样例
+
+按[本地开发指南](../engineering/development.md#企业登录开发准备)启动。下表路径相对终端打印的 API 地址。两名员工、部门、权限、配置和拒绝码见[脱敏样例](../../apps/desktop/scripts/lify-mock/examples.ts)，动态字段由[回环测试](../../apps/desktop/tests/lify-mock.spec.ts)现场生成。模拟服务仅接受 dev 客户端，重启或另启实例后旧凭证无效。
+
+| 请求 | 模拟结果 |
+| --- | --- |
+| `GET /auth/authorize`，参数见[浏览器与 Host](#浏览器与-host) | 在浏览器选择林示例（研发部及项目组）或陈示例（项目组、可管理）。模拟页向原地址提交表单，成功以 303 返回原 `state` 和随机 `code`。 |
+| 同页选择取消、拒绝或设备已满 | 303 返回原 `state` 和 `error=access_denied`。取消无附加码，后两者分别带 `error_code=LIFY_ACCESS_DENIED`、`error_code=DEVICE_LIMIT_EXCEEDED`。无效回调直接返回 400。 |
+| `POST /auth/token`，表单见上文 | 成功返回 `{"token_type":"Bearer","access_token":"<access>","expires_in":7200,"refresh_token":"<refresh>"}`。授权码过期、重复或 PKCE 不匹配返回 400 和 `{"error":"invalid_grant"}`。 |
+| `GET /auth/me`、`GET /client/config` | 下列业务请求均带 `Authorization: Bearer <access>`。成功时 `data` 分别取样例里的员工和配置。模型列表为空。 |
+| `GET /auth/session` | 林示例的响应为 `{"ok":true,"data":{"userId":"mock-001","canUseLify":true,"configVersion":1,"offlineCredentialRequired":false}}`。 |
+| `POST /auth/revoke`，空请求体 | 重复撤销返回 `{"ok":true}`。随后查询返回 401 和 `{"ok":false,"message":"Mock request refused","requestId":"<id>","details":{"code":"SESSION_REVOKED"}}`，编号与响应头一致。 |
+
+授权页的选择表单仅供本地模拟。设备满额只演示拒绝，尚未实现设备替换。刷新令牌仅占位，配置尚未签名，不能据此开放离线使用。真实设备事务、刷新及签名仍需后续验证。
 
 ## 错误与重试
 

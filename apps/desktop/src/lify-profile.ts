@@ -48,11 +48,12 @@ function profile<T extends LifyEnvironment>(environment: T, home: string) {
  * Select installed state exclusively from the package, or optional source settings.
  * @param packaged - Whether the app owns a signed or locally packaged manifest.
  * @param metadata - Electron application package JSON.
- * @param env - Source launcher settings, ignored by installed applications.
+ * @param env - Source settings. Installed applications reject the mock switch and ignore deployment overrides.
  * @param home - OS user home.
  * @returns Local paths and the public values passed to every desktop Host.
  */
 export function resolveLifyProfile(packaged: boolean, metadata: unknown, env: NodeJS.ProcessEnv, home: string) {
+  if (env.LIFY_MOCK_AUTH !== undefined) throw new Error('Lify: unset LIFY_MOCK_AUTH before launching Electron')
   if (!metadata || typeof metadata !== 'object') throw new Error('Lify: missing application metadata')
   const fields = metadata as Record<string, unknown>
   const installed = packaged ? parseLifyManifest(fields.lifyManifest, fields.dshDesktopAppId, fields.lifyDigest) : undefined

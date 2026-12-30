@@ -23,7 +23,19 @@
 
 ## 企业登录开发准备
 
-第 3.1 步只完成方案确认。[第 3.2 步](../plans/enterprise-plan.md#桌面客户端与模拟服务)计划在源码 dev 下显式启用本地模拟 Portal，候选开关为 `LIFY_MOCK_AUTH=1`，目前尚未实现。日常命令保持不变。模拟服务只用回环地址、独立目录和虚构身份，不能连接真实 Portal 或生产模型。源码 test 及所有安装包均不得接受该开关。
+日常开发仍用 `pnpm run dev`。从仓库根目录执行以下命令可单独启动模拟 Portal。仅源码 dev 接受开关值 `1`。源码 test、prod 和安装包拒绝模拟。恢复普通启动前请取消该环境变量。
+
+```sh
+LIFY_MOCK_AUTH=1 pnpm run dev
+```
+
+终端打印 `http://127.0.0.1:<随机端口>/api/lify` 和临时目录里的 `issuer.json`。服务只在内存中保留授权码和访问令牌的摘要及会话状态，不读取部署清单，不启动 Electron、Host 或模型。按 Ctrl+C 退出并清理临时目录。每次启动都需要重新授权。
+
+按[模拟接口样例](../design/enterprise-api.md#本地模拟样例)构造授权请求。直接打开 API 根路径无法登录。要自动跑完授权、取消后迟到回调和失败场景，在仓库根目录执行以下命令。测试自行创建和关闭两个回环监听器，无需预先启动服务。
+
+```sh
+pnpm exec vitest run apps/desktop/tests/lify-mock.spec.ts
+```
 
 上面的三类目录描述当前启动行为。企业登录接入后，按[工作区隔离规则](../design/enterprise-account.md#本地数据与切换账号)新建用户数据，禁止自动导入旧目录。
 

@@ -1,0 +1,181 @@
+/** Exercise the source simulator through real IPv4 listeners without browser or Portal credentials. */
+import { createHash, randomBytes } from 'node:crypto'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import { startMockPortal } from '../scripts/lify-mock/portal.ts'
+import { resolveLifyProfile } from '../src/lify-profile.ts'
+
+const enabled = { LIFY_MOCK_AUTH: '1', LIFY_CONFIG: '/missing/real-config', LIFY_PORTALS: '/missing/real-portals' }
+const client = 'lify-desktop-dev'
+const random = () => randomBytes(32).toString('base64url')
+
+async function readAccess(response: Response | undefined) {
+  const tokens: unknown = await response?.json()
+  if (!tokens || typeof tokens !== 'object' || !('access_token' in tokens) || typeof tokens.access_token !== 'string'
+    || !('refresh_token' in tokens) || typeof tokens.refresh_token !== 'string') throw new Error('Missing mock tokens')
+  expect(tokens).toMatchObject({ token_type: 'Bearer', expires_in: 7200 })
+  return tokens.access_token
+}
+
+async function fixture() {
+  const portal = await startMockPortal(enabled)
+  onTestFinished(() => portal.close())
+  expect(portal.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
+  const api = portal.origin + '/api/lify'
+  const state = random()
+  const verifier = random()
+  let exchanges = 0
+  let access = ''
+  const callback = createServer((request, response) => {
+    const target = new URL(request.url ?? '/', redirect)
+    const code = target.searchParams.get('code')
+    if (target.pathname !== '/oauth/callback' || target.searchParams.get('state') !== state || !code) {
+      response.writeHead(400).end()
+      return
+    }
+    void exchange(code).then(async (result) => {
+      access = await readAccess(result)
+      response.writeHead(result.status).end()
+    }).catch(() => response.writeHead(500).end())
+  })
+  callback.listen(0, '127.0.0.1')
+  await once(callback, 'listening')
+  async function cancel() {
+    if (!callback.listening) return
+    const closed = once(callback, 'close')
+    callback.close()
+    callback.closeAllConnections()
+    await closed
+  }
+  onTestFinished(cancel)
+  const address = callback.address()
+  if (!address || typeof address === 'string') throw new Error('Missing callback port')
+  const redirect = `http://127.0.0.1:${address.port}/oauth/callback`
+  const params = new URLSearchParams({
+    client_id: client, redirect_uri: redirect, response_type: 'code', state,
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
+  })
+  const url = api + '/auth/authorize?' + params.toString()
+  async function decide(choice: string) {
+    const response = await fetch(url, { method: 'POST', redirect: 'manual',
+      headers: { Origin: portal.origin }, body: new URLSearchParams({ choice }) })
+    expect(response.status).toBe(303)
+    const location = new URL(response.headers.get('location') ?? '')
+    expect(location.origin + location.pathname).toBe(redirect)
+    expect(location.searchParams.get('state')).toBe(state)
+    return location
+  }
+  function exchange(code: string, overrides: Record<string, string> = {}) {
+    exchanges++
+    const body = new URLSearchParams({
+      grant_type: 'authorization_code', client_id: client, redirect_uri: redirect, code_verifier: verifier, code, ...overrides,
+    })
+    return fetch(api + '/auth/token', { method: 'POST', body })
+  }
+  function read(path: string, token = access) {
+    return fetch(api + path, { method: path === '/auth/revoke' ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + token } })
+  }
+  return { url, decide, exchange, cancel, read, exchanges: () => exchanges, access: () => access }
+}
+
+it('confirms the employee and exchanges once before reading the profile, session and config', async () => {
+  const f = await fixture()
+  const page = await fetch(f.url)
+  expect(await page.text()).toContain('林示例')
+  const target = await f.decide('engineer')
+  expect([...target.searchParams.keys()]).toEqual(['state', 'code'])
+  expect((await fetch(target)).status).toBe(200)
+  expect(f.exchanges()).toBe(1)
+  expect(await (await f.read('/auth/me')).json()).toMatchObject({
+    ok: true, data: { user: { userId: 'mock-001', departments: [{ isPrimary: true }, { isPrimary: false }] } },
+  })
+  expect(await (await f.read('/client/config')).json()).toMatchObject({ data: { version: 1, models: [] } })
+  expect(await (await f.read('/auth/session')).json()).toMatchObject({ data: { configVersion: 1, canUseLify: true } })
+  expect(await (await f.exchange(target.searchParams.get('code') ?? '')).json()).toEqual({ error: 'invalid_grant' })
+  for (let i = 0; i < 2; i++) expect(await (await f.read('/auth/revoke')).json()).toEqual({ ok: true })
+  const refused = await f.read('/auth/me')
+  expect(refused.status).toBe(401)
+  expect(await refused.json()).toMatchObject({
+    ok: false, requestId: refused.headers.get('x-request-id'), details: { code: 'SESSION_REVOKED' },
+  })
+})
+
+it('cannot deliver a delayed approval after the desktop cancels and stops listening', async () => {
+  const f = await fixture()
+  await f.cancel()
+  const target = await f.decide('manager')
+  await expect(fetch(target)).rejects.toThrow()
+  expect(f.exchanges()).toBe(0)
+  expect(f.access()).toBe('')
+})
+
+it.each([
+  ['cancel', null], ['denied', 'LIFY_ACCESS_DENIED'], ['full', 'DEVICE_LIMIT_EXCEEDED'],
+])('returns state without a grant for %s', async (choice, expected) => {
+  const f = await fixture()
+  const { searchParams } = await f.decide(choice)
+  expect(searchParams.get('error')).toBe('access_denied')
+  expect(searchParams.get('error_code')).toBe(expected)
+  expect(searchParams.has('code')).toBe(false)
+})
+
+it('keeps grants and sessions local to each issuer and checks S256, callback and client', async () => {
+  const a = await fixture()
+  const b = await fixture()
+  const target = await a.decide('manager')
+  const code = target.searchParams.get('code') ?? ''
+  expect((await b.exchange(code)).status).toBe(400)
+  for (const overrides of [{ client_id: 'lify-desktop-test' }, { code_verifier: random() }, { redirect_uri: b.url }]) {
+    expect((await a.exchange(code, overrides)).status).toBe(400)
+  }
+  target.searchParams.set('state', 'wrong')
+  expect((await fetch(target)).status).toBe(400)
+  const responses = await Promise.all([a.exchange(code), a.exchange(code)])
+  expect(responses.map(r => r.status).sort()).toEqual([200, 400])
+  const token = await readAccess(responses.find(r => r.ok))
+  expect((await b.read('/auth/me', token)).status).toBe(401)
+  expect(await (await a.read('/auth/me', token)).json()).toMatchObject({
+    data: { user: { userId: 'mock-002' }, permissions: { canManageLify: true } },
+  })
+})
+
+it('refuses unregistered redirects and duplicate or foreign client parameters without redirecting', async () => {
+  const f = await fixture()
+  for (const [name, value] of [['redirect_uri', 'https://example.invalid/'], ['client_id', 'lify'], ['code_challenge_method', 'plain']] as const) {
+    const url = new URL(f.url)
+    url.searchParams.set(name, value)
+    const result = await fetch(url, { redirect: 'manual' })
+    expect(result.status).toBe(400)
+    expect(result.headers.has('location')).toBe(false)
+  }
+  expect((await fetch(f.url + '&client_id=' + client)).status).toBe(400)
+  const crossOrigin = await fetch(f.url, {
+    method: 'POST', headers: { Origin: 'https://example.invalid' }, redirect: 'manual',
+    body: new URLSearchParams({ choice: 'manager' }),
+  })
+  expect(crossOrigin.status).toBe(403)
+  expect(crossOrigin.headers.has('location')).toBe(false)
+})
+
+it('expires codes at sixty seconds and access tokens at two hours', async () => {
+  const f = await fixture()
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1000)
+  onTestFinished(() => { now.mockRestore() })
+  const target = await f.decide('engineer')
+  const other = await f.decide('manager')
+  expect((await fetch(target)).status).toBe(200)
+  now.mockReturnValue(61_000)
+  expect((await f.exchange(other.searchParams.get('code') ?? '')).status).toBe(400)
+  now.mockReturnValue(7_201_000)
+  expect(await (await f.read('/auth/session')).json()).toMatchObject({ details: { code: 'ACCESS_TOKEN_EXPIRED' } })
+})
+
+it('requires explicit source dev and rejects the switch in Electron before reading deployment files', async () => {
+  for (const env of [{}, { LIFY_MOCK_AUTH: 'yes' }, ...['test', 'prod', ''].map(LIFY_ENV => ({ ...enabled, LIFY_ENV }))]) {
+    await expect(startMockPortal(env)).rejects.toThrow('source dev')
+  }
+  for (const packaged of [true, false]) {
+    expect(() => resolveLifyProfile(packaged, {}, enabled, '/unused')).toThrow('unset LIFY_MOCK_AUTH')
+  }
+})

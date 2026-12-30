@@ -1,0 +1,106 @@
+/** Source-only Portal simulator. The launcher never starts Electron or a Host in this mode. */
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { MockGrants } from './grants.ts'
+
+async function handle(request: IncomingMessage, response: ServerResponse, origin: string, grants: MockGrants) {
+  const id = randomUUID()
+  response.setHeader('x-request-id', id)
+  response.setHeader('Cache-Control', 'no-store')
+  response.setHeader('Referrer-Policy', 'same-origin')
+  response.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+  const url = new URL(request.url ?? '/', origin)
+  if (url.origin !== origin || request.headers.host !== url.host
+    || (request.headers.origin !== undefined && request.headers.origin !== origin)) {
+    return response.writeHead(403).end()
+  }
+  let form: URLSearchParams | undefined
+  if (request.method === 'POST') {
+    const type = request.headers['content-type']?.split(';')[0]
+    if (type !== 'application/x-www-form-urlencoded' && url.pathname !== '/api/lify/auth/revoke') {
+      return response.writeHead(415).end()
+    }
+    let data = ''
+    request.setEncoding('utf8')
+    for await (const chunk of request) {
+      data += String(chunk)
+      if (data.length > 8192) return response.writeHead(413).end()
+    }
+    form = new URLSearchParams(data)
+  } else if (request.method !== 'GET') return response.writeHead(405).end()
+
+  const result = grants.respond(url, form, request.headers.authorization, id)
+  if ('body' in result) {
+    return response.writeHead(result.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(result.body))
+  }
+  if (result.location !== undefined) return response.writeHead(result.status, { Location: result.location }).end()
+  return response.writeHead(result.status, { 'Content-Type': 'text/html; charset=utf-8' }).end(result.html)
+}
+
+/**
+ * Bind an ephemeral IPv4 loopback listener only on explicit source dev launches.
+ * @param env - Source launcher environment. Deployment URLs and credentials are ignored.
+ * @returns Local issuer and listener teardown.
+ */
+export async function startMockPortal(env: NodeJS.ProcessEnv) {
+  if (env.LIFY_MOCK_AUTH !== '1' || (env.LIFY_ENV ?? 'dev') !== 'dev') {
+    throw new Error('Lify: mock authorization requires LIFY_MOCK_AUTH=1 in source dev. Unset it for normal startup.')
+  }
+  const grants = new MockGrants()
+  const server = createServer((request, response) => {
+    void handle(request, response, origin, grants).catch(() => {
+      console.error('Lify: mock Portal request failed')
+      if (response.headersSent) response.destroy()
+      else response.writeHead(500).end()
+    })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const address = server.address()
+  if (!address || typeof address === 'string') {
+    server.close()
+    throw new Error('Lify: cannot determine mock Portal address')
+  }
+  const origin = `http://127.0.0.1:${address.port}`
+  return {
+    origin,
+    async close() {
+      const closed = once(server, 'close')
+      server.close()
+      server.closeAllConnections()
+      await closed
+    },
+  }
+}
+
+/**
+ * Publish only the local issuer in a private disposable directory.
+ * @param env - Source development settings.
+ * @returns Resolves after an interrupt or termination signal and listener shutdown.
+ */
+export async function runMockPortal(env: NodeJS.ProcessEnv) {
+  const portal = await startMockPortal(env)
+  let directory: string | undefined
+  try {
+    directory = mkdtempSync(join(tmpdir(), 'lify-mock-'))
+    const file = join(directory, 'issuer.json')
+    writeFileSync(file, JSON.stringify({ issuer: portal.origin }), { mode: 0o600 })
+    console.log(`Lify Dev mock Portal: ${portal.origin}/api/lify (${file}). Ctrl+C to stop.`)
+    await new Promise<void>((resolve) => {
+      function stop() {
+        process.off('SIGINT', stop)
+        process.off('SIGTERM', stop)
+        resolve()
+      }
+      process.on('SIGINT', stop)
+      process.on('SIGTERM', stop)
+    })
+  } finally {
+    await portal.close()
+    if (directory) rmSync(directory, { recursive: true })
+  }
+}
