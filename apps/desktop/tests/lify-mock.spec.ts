@@ -1,5 +1,6 @@
 /** Exercise the source simulator through real IPv4 listeners without browser or Portal credentials. */
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { z } from 'zod'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { expect, it, onTestFinished, vi } from 'vitest'
@@ -79,7 +80,7 @@ async function fixture() {
       method: path === '/auth/revoke' ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + token, 'x-lify-nonce': random() },
     })
   }
-  return { url, decide, exchange, cancel, read, exchanges: () => exchanges, access: () => access }
+  return { controls: portal.controls, api, url, decide, exchange, cancel, read, exchanges: () => exchanges, access: () => access }
 }
 
 it('confirms the employee and exchanges once before reading the profile, session and config', async () => {
@@ -181,4 +182,66 @@ it('requires explicit source dev and rejects the switch in Electron before readi
   for (const packaged of [true, false]) {
     expect(() => resolveLifyProfile(packaged, {}, enabled, '/unused')).toThrow('unset LIFY_MOCK_AUTH')
   }
+})
+
+const inventory = z.object({ data: z.object({
+  devices: z.array(z.object({ id: z.string(), name: z.string(), current: z.boolean() })),
+}) })
+
+it('keeps devices until a valid replacement exchange and counts a repeat login once', async () => {
+  const f = await fixture()
+  f.controls.deviceLimit = 3
+  const device = randomUUID()
+  const login = async () => readAccess(await f.exchange((await f.decide('engineer')).searchParams.get('code')!, { device_id: device }))
+  const token = await login()
+  const devices = async (access: string) => {
+    const response = inventory.parse(await (await f.read('/auth/devices', access)).json())
+    return response.data.devices
+  }
+  const initial = await devices(token)
+  expect(initial).toHaveLength(3)
+  const choose = (replace?: string) => fetch(f.url, { method: 'POST', redirect: 'manual',
+    body: new URLSearchParams({ choice: 'engineer', ...(replace && { replace }) }) })
+  expect(await (await choose()).text()).toContain('Office Mac')
+  await f.decide('cancel')
+  expect(await devices(token)).toEqual(initial)
+  const selected = initial.find(d => d.name === 'Office Mac')!
+  const code = new URL((await choose(selected.id)).headers.get('location')!).searchParams.get('code')!
+  expect((await f.exchange(code, { code_verifier: random() })).status).toBe(400)
+  expect(await devices(token)).toEqual(initial)
+  const next = await readAccess(await f.exchange(code))
+  expect(await devices(next)).toHaveLength(3)
+  expect(await devices(next)).not.toContainEqual(selected)
+  const repeat = new URL(f.url)
+  repeat.searchParams.set('device_hint', createHash('sha256').update(device).digest('base64url'))
+  const response = await fetch(repeat, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ choice: 'engineer' }) })
+  const repeatCode = new URL(response.headers.get('location')!).searchParams.get('code')!
+  const again = await readAccess(await f.exchange(repeatCode, { device_id: device }))
+  expect(await devices(again)).toHaveLength(3)
+  expect((await f.read('/auth/me', token)).status).toBe(401)
+})
+
+it('refuses another employee’s devices, self-revocation and unauthorized browser destinations', async () => {
+  const f = await fixture()
+  const login = async (who: string) => readAccess(await f.exchange((await f.decide(who)).searchParams.get('code')!))
+  const manager = await login('manager')
+  const employee = await login('engineer')
+  const post = (path: string, target = '') => fetch(f.api + '/auth/' + path, {
+    method: 'POST', body: new URLSearchParams({ target }), headers: { Authorization: 'Bearer ' + employee },
+  })
+  for (const token of [manager, employee]) {
+    const list = inventory.parse(await (await f.read('/auth/devices', token)).json())
+    const current = list.data.devices.find(d => d.current)!
+    expect((await post('devices/' + current.id + '/revoke')).status).toBe(403)
+  }
+  expect((await post('portal-link', 'admin')).status).toBe(403)
+  expect((await post('portal-link', 'https://example.invalid')).status).toBe(400)
+  const ticket = z.object({ data: z.object({ ticket: z.string() }) })
+  const link = ticket.parse(await (await post('portal-link', 'profile')).json())
+  const url = f.api + '/portal/visit?ticket=' + link.data.ticket
+  expect(await (await fetch(url)).text()).toContain('Mock browser sign-in')
+  const visit = (account: string) => fetch(url, { method: 'POST', body: new URLSearchParams({ account }) })
+  expect((await visit('manager')).status).toBe(409)
+  expect((await visit('cancel')).status).toBe(200)
+  expect((await visit('engineer')).status).toBe(410)
 })

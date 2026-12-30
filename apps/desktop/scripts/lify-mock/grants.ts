@@ -5,6 +5,8 @@ import { config, employees, refusals } from './examples.ts'
 type Employee = keyof typeof employees
 interface Grant {
   employee: Employee
+  replace: string
+  fingerprint: string
   redirect: string
   challenge: string
   expires: number
@@ -23,7 +25,10 @@ function field(params: URLSearchParams, name: string) {
 }
 
 /** The development browser submits a choice to the same URL, keeping state out of markup. */
-function authorize(params: URLSearchParams, decision: URLSearchParams | undefined, grants: Map<string, Grant>) {
+function authorize(
+  params: URLSearchParams, decision: URLSearchParams | undefined,
+  grants: Map<string, Grant>, active: (key: Employee) => Session[], limit: number,
+) {
   const redirect = field(params, 'redirect_uri')
   const state = field(params, 'state')
   const challenge = field(params, 'code_challenge')
@@ -43,8 +48,18 @@ function authorize(params: URLSearchParams, decision: URLSearchParams | undefine
   const choice = field(decision, 'choice')
   const result = new URLSearchParams({ state })
   if (choice === 'engineer' || choice === 'manager') {
+    const fingerprint = field(params, 'device_hint')
+    const replace = field(decision, 'replace')
+    const devices = active(choice)
+    if (devices.length >= limit && !devices.some(d => digest(d.deviceId) === fingerprint) && !replace) {
+      const options = devices.map(d => `<button name="replace" value="${d.id}">${d.name} · ${new Date(d.lastActiveAt).toISOString()}</button>`)
+      return { status: 200, html: `<!doctype html><meta charset="utf-8"><h1>设备已满，请选择要退出的设备 / Choose a device to sign out</h1>
+        <form method="post"><input type="hidden" name="choice" value="${choice}">${options.join('')}</form>
+        <form method="post"><button name="choice" value="cancel">取消 / Cancel</button></form>` }
+    }
+    if (replace && !devices.some(d => d.id === replace)) return invalid
     const code = opaque()
-    grants.set(digest(code), { employee: choice, redirect, challenge, expires: Date.now() + 60_000 })
+    grants.set(digest(code), { employee: choice, replace, fingerprint, redirect, challenge, expires: Date.now() + 60_000 })
     result.set('code', code)
   } else if (choice === 'cancel') {
     result.set('error', 'access_denied')
@@ -58,6 +73,9 @@ function authorize(params: URLSearchParams, decision: URLSearchParams | undefine
 
 const day = 86_400_000
 interface Session {
+  id: string
+  name: string
+  lastActiveAt: number
   deviceId: string
   employee: Employee
   absolute: number
@@ -72,7 +90,7 @@ interface Session {
 export class MockGrants {
   private readonly keys = generateKeyPairSync('ed25519')
   readonly verificationKey = this.keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64')
-  readonly controls = { clientVersion: '', version: 1, offlineHours: 8, unavailable: false, incompatible: false, revoked: false }
+  readonly controls = { deviceLimit: 5, clientVersion: '', version: 1, offlineHours: 8, unavailable: false, incompatible: false, revoked: false }
 
   private signed(data: object) {
     const signature = sign(null, Buffer.from(JSON.stringify(data)), this.keys.privateKey).toString('base64url')
@@ -82,6 +100,48 @@ export class MockGrants {
   private readonly grants = new Map<string, Grant>()
   private readonly sessions = new Map<string, Session>()
   private readonly refreshes = new Map<string, Session>()
+
+  private readonly tickets = new Map<string, { session: Session; target: string; expires: number }>()
+
+  constructor() {
+    for (const employee of ['engineer', 'manager'] as const) {
+      for (const [index, name] of ['Office Mac', 'Windows PC'].entries()) {
+        const now = Date.now()
+        const access = opaque()
+        this.sessions.set(access, {
+          employee, name, access, id: opaque(), deviceId: opaque(), lastActiveAt: now - (index + 1) * day,
+          absolute: now + 90 * day, rolling: now + 30 * day, revoked: false, refresh: '', expires: 0,
+        })
+      }
+    }
+  }
+
+  private active(employee: Employee) {
+    return [...this.sessions.values()].filter(d => d.employee === employee && !d.revoked && d.rolling > Date.now())
+  }
+
+  private visit(key: string, form?: URLSearchParams) {
+    const link = this.tickets.get(key)
+    const page = (status: number, text: string) => ({ status, html: '<!doctype html><meta charset="utf-8">' + text })
+    if (!link || link.session.revoked || link.session.rolling <= Date.now() || this.controls.revoked) {
+      return page(410, '链接已失效 / Link expired')
+    }
+    const choice = form && field(form, 'account')
+    if (choice === 'cancel') {
+      this.tickets.delete(key)
+      return page(200, '已取消 / Cancelled')
+    }
+    if (!choice || choice !== link.session.employee) {
+      const buttons = Object.entries(employees).map(([id, p]) => `<button name="account" value="${id}">${p.user.displayName}</button>`)
+      return page(choice ? 409 : 200, `<h1>${choice ? '账号不一致，请切换账号或取消 / Account mismatch. Switch accounts or cancel' : '模拟浏览器登录 / Mock browser sign-in'}</h1>
+        <form method="post">${buttons.join('')}<button name="account" value="cancel">取消 / Cancel</button></form>`)
+    }
+    this.tickets.delete(key)
+    const rights = employees[choice].permissions
+    if (!rights.canUseLify || (link.target === 'admin' && !rights.canManageLify)) return page(403, '无权限 / Access denied')
+    return page(200, '<h1>Lify Dev · ' + (link.target === 'admin' ? '管理后台 / Administration'
+      : link.target === 'profile' ? '个人中心 · 资料与密码 / Profile and password' : '反馈 / Feedback') + '</h1>')
+  }
 
   private issue(session: Session) {
     const access = opaque()
@@ -119,7 +179,16 @@ export class MockGrants {
       || digest(verifier) !== grant.challenge) return invalidGrant
     this.grants.delete(key)
     const now = Date.now()
+    if (grant.fingerprint && grant.fingerprint !== digest(deviceId)) return invalidGrant
+    const devices = this.active(grant.employee)
+    const previous = devices.find(d => d.deviceId === deviceId)
+    const replace = previous ?? (devices.length >= this.controls.deviceLimit ? devices.find(d => d.id === grant.replace) : undefined)
+    if (devices.length - Number(!!replace) >= this.controls.deviceLimit) {
+      return { status: 409, body: { error: 'access_denied', error_code: 'DEVICE_LIMIT_EXCEEDED' } }
+    }
+    if (replace) replace.revoked = true
     return this.issue({
+      id: opaque(), name: 'Lify Desktop', lastActiveAt: now,
       employee: grant.employee, deviceId, absolute: now + 90 * day, rolling: now + 30 * day,
       revoked: false, refresh: '', access: '', expires: 0,
     })
@@ -136,7 +205,7 @@ export class MockGrants {
   respond(url: URL, form: URLSearchParams | undefined, authorization: string | undefined, requestId: string, nonce: string) {
     for (const [key, grant] of this.grants) if (grant.expires <= Date.now()) this.grants.delete(key)
     const path = url.pathname
-    if (path === '/api/lify/auth/authorize') return authorize(url.searchParams, form, this.grants)
+    if (path === '/api/lify/auth/authorize') return authorize(url.searchParams, form, this.grants, key => this.active(key), this.controls.deviceLimit)
 
     const failure = (status: number, code: string) =>
       ({ status, body: { ok: false, requestId, message: 'Mock request refused', details: { code } } })
@@ -144,6 +213,8 @@ export class MockGrants {
     if (this.controls.incompatible) return failure(426, 'CLIENT_VERSION_UNSUPPORTED')
     if (path === '/api/lify/auth/availability' && !form) return { status: 200, body: { ok: true } }
     if (path === '/api/lify/auth/token') return form ? this.exchange(form) : invalid
+    for (const [key, ticket] of this.tickets) if (ticket.expires <= Date.now()) this.tickets.delete(key)
+    if (path === '/api/lify/portal/visit') return this.visit(digest(field(url.searchParams, 'ticket')), form)
     const token = authorization?.match(/^Bearer ([\w-]{43})$/i)?.[1]
     const session = token && this.sessions.get(digest(token))
     if (!session) return failure(401, 'SESSION_EXPIRED')
@@ -156,16 +227,42 @@ export class MockGrants {
     if (session.rolling <= Date.now()) return failure(401, 'SESSION_EXPIRED')
     if (session.expires <= Date.now()) return failure(401, 'ACCESS_TOKEN_EXPIRED')
     if (form && path === '/api/lify/auth/activity') {
+      session.lastActiveAt = Date.now()
       session.rolling = Math.min(session.absolute, Date.now() + 30 * day)
       return { status: 200, body: { ok: true } }
     }
-    if (form) return failure(404, 'NOT_FOUND')
     const profile = employees[session.employee]
     const success = (data: object) => ({ status: 200, body: { ok: true, data } })
+    if (path === '/api/lify/auth/portal-link' && form) {
+      const target = field(form, 'target')
+      if (!['profile', 'admin', 'feedback'].includes(target)) return invalid
+      if (target === 'admin' && !profile.permissions.canManageLify) return failure(403, 'FORBIDDEN')
+      const ticket = opaque()
+      this.tickets.set(digest(ticket), { session, target, expires: Date.now() + 60_000 })
+      return success({ ticket })
+    }
+    const devices = this.active(session.employee)
+    if (path === '/api/lify/auth/devices' && !form) {
+      return success({ limit: this.controls.deviceLimit, devices: devices.map(d => ({
+        id: d.id, name: d.name, current: d === session, lastActiveAt: new Date(d.lastActiveAt).toISOString(),
+      })) })
+    }
+    if (form && path === '/api/lify/auth/devices/revoke-others') {
+      for (const device of devices) if (device !== session) device.revoked = true
+      return success({})
+    }
+    const id = path.match(/^\/api\/lify\/auth\/devices\/([\w-]+)\/revoke$/)?.[1]
+    if (form && id) {
+      const device = devices.find(d => d.id === id)
+      if (!device || device === session) return failure(403, 'FORBIDDEN')
+      device.revoked = true
+      return success({})
+    }
+    if (form) return failure(404, 'NOT_FOUND')
     switch (path) {
       case '/api/lify/auth/me': return success(profile)
       case '/api/lify/client/config': return this.signed({
-        ...config, kind: 'config', issuer: url.origin, userId: profile.user.userId, deviceId: session.deviceId,
+        ...config, deviceLimit: this.controls.deviceLimit, kind: 'config', issuer: url.origin, userId: profile.user.userId, deviceId: session.deviceId,
         version: this.controls.version, offlineHours: this.controls.offlineHours,
       })
       case '/api/lify/auth/session': {

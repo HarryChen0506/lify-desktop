@@ -39,7 +39,7 @@ async function handle(request: IncomingMessage, response: ServerResponse, origin
   if ('body' in result) {
     return response.writeHead(result.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(result.body))
   }
-  if (result.location !== undefined) return response.writeHead(result.status, { Location: result.location }).end()
+  if ('location' in result) return response.writeHead(result.status, { Location: result.location }).end()
   return response.writeHead(result.status, { 'Content-Type': 'text/html; charset=utf-8' }).end(result.html)
 }
 

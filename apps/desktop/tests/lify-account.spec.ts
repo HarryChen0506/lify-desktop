@@ -591,3 +591,28 @@ it('keeps an expired grant locked after closing and setting the clock back', asy
   expect(await next.enterprise('read')).toEqual({ phase: 'locked', reason: 'clock' })
   expect(next.canUse('history')).toBe(false)
 })
+
+it('keeps tickets, device credentials and employee IDs out of workspace replies', async () => {
+  const f = await fixture()
+  await f.login()
+  const owner = f.workspaceOwner()!
+  const window = new AbortController()
+  const run = (action: unknown) => f.employee(action, window.signal, owner)
+  expect(await run('summary')).toEqual({ summary: { name: '林示例', department: '研发部', manager: false } })
+  expect(await run('admin')).toEqual({ error: 'denied' })
+  expect(await run({ revoke: '../revoke' })).toEqual({ error: 'denied' })
+  expect(f.opened).toHaveLength(1)
+  expect(await run('profile')).toEqual({ ok: true })
+  expect(new URL(f.opened.at(-1)!).pathname).toBe('/api/lify/portal/visit')
+  const details = await run('details')
+  expect(details).toMatchObject({ details: { employeeNo: 'E001', limit: 5 } })
+  expect(JSON.stringify(details)).not.toMatch(/mock-001|userId|deviceId|ticket|token|refresh/i)
+  expect(await f.employee('profile', window.signal, 'mock-002')).toEqual({ error: 'unavailable' })
+  f.controls.unavailable = true
+  expect(await run('others')).toEqual({ error: 'unconfirmed' })
+  f.controls.unavailable = false
+  expect(await run('details')).toEqual(details)
+  window.abort()
+  expect(await run('profile')).toEqual({ error: 'unavailable' })
+  expect(f.opened).toHaveLength(2)
+})

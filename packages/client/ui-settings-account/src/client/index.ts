@@ -25,6 +25,7 @@ import { AccountNotices } from './AccountNotices.tsx'
 import { createPlatformPages, type PlatformPages } from './platform-pages.ts'
 import { AccountSection, type AccountSnapshot, type AccountSectionInjected } from './AccountSection.tsx'
 import { accountClientMetadata } from './client-metadata.ts'
+import type { EmployeeBridge } from './Employee.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type AccountKey } from './locales.ts'
 import { AccountQuotaNotice, type AccountQuotaNoticeInjected } from './AccountQuotaNotice.tsx'
 import { HeroGreeting, type HeroGreetingInjected } from './HeroGreeting.tsx'
@@ -63,6 +64,20 @@ export function apply(ctx: Context): void {
   const desktop = 'dshDesktop' in globalThis
   ctx.effect(() => ctx.locale.register('settings.account', { en, zh, ja, es, fr, de, ru, pt }), 'account: dictionaries')
   const t = ctx.locale.bind('settings.account')
+  const bridge = (globalThis as typeof globalThis & { lifyEmployee?: EmployeeBridge }).lifyEmployee
+  type AccountSource = AccountSectionInjected | { bridge: EmployeeBridge }
+  const launcher = (source: AccountSource) => ctx.slots.inject('settings.launcher', () => ctx.slots.register({
+    name: 'settings.launcher', locale: 'settings.account', inject: () => source,
+  }, AccountMenu))
+  const section = (source: AccountSource) => ctx.slots.register({
+    name: 'settings.section', id: 'account', order: -10, label: () => t('bridge' in source ? 'enterprise' : 'nav'),
+    locale: 'settings.account', inject: () => source,
+  }, AccountSection)
+  if (bridge) {
+    launcher({ bridge })
+    ctx.slots.inject('settings.section', () => section({ bridge }))
+    return
+  }
   const page = globalThis as Partial<Record<typeof CONTACT_CONFIG_GLOBAL, unknown>>
   const config = ContactConfig(page[CONTACT_CONFIG_GLOBAL] ?? {})
   let snapshot: AccountSnapshot = {
@@ -326,9 +341,7 @@ export function apply(ctx: Context): void {
       }),
     }, AccountPlatformHost))
   }
-  ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('settings.launcher', () => ctx.slots.register({
-    name: 'settings.launcher', locale: 'settings.account', inject: () => operations,
-  }, AccountMenu)))
+  ctx.remoteAccess.whenAccess('account/watch', () => launcher(operations))
   ctx.remoteAccess.whenAccess('account/watch', () => {
     const withdraw = ctx.reflect.provide('accountSignIn', { open: () => { void operations.start().catch((_shownInDialog: unknown) => {
       // start() already published loginFailed, which the sign-in dialog renders for this attempt.
@@ -343,10 +356,7 @@ export function apply(ctx: Context): void {
     let unregister: (() => void) | undefined
     const update = () => {
       if (snapshot.view?.status === 'credential-stored') {
-        unregister ??= ctx.slots.register({
-          name: 'settings.section', id: 'account', order: -10, label: () => t('nav'),
-          locale: 'settings.account', inject: () => operations,
-        }, AccountSection)
+        unregister ??= section(operations)
       } else {
         unregister?.()
         unregister = undefined

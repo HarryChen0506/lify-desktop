@@ -1,4 +1,5 @@
 /** Sidebar account launcher and locally authoritative sign-out action. */
+import { EmployeeMenu } from './Employee.tsx'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Toast, Menu, IconEllipsisOutlineMedium, IconPaperPlaneOutlineRegular, IconSettingsOutlineRegular, IconUserOutlineRegular,
@@ -19,7 +20,11 @@ export type AccountMenuProps = PropsRuntime<'settings.launcher'> & PropsLocale<'
  * @param props - sidebar geometry, settings navigation and account operations.
  * @returns account menu launcher.
  */
-export function AccountMenu({
+export function AccountMenu(props: AccountMenuProps | Parameters<typeof EmployeeMenu>[0]) {
+  return 'bridge' in props ? <EmployeeMenu {...props} /> : <PlatformMenu {...props} />
+}
+
+function PlatformMenu({
   subscribeSessionExpired, subscribeModelSignInRequired, wide, settingsShortcut, openSettings, openOnboarding, settingsOpen,
   useAccount, useTheme, signOut, hasRunningAccountTasks, refreshAccount,
   contactUs, showLogin, start, cancel, avatarFailed, t,

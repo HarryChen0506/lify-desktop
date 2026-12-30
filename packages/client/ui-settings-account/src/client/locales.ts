@@ -1,10 +1,12 @@
 /** Account settings copy, owned by the account feature. */
+import { enterpriseEn, enterpriseZh } from './locales/enterprise.ts'
 import { onboardingZh, onboardingEn, onboardingJa, onboardingEs, onboardingFr, onboardingDe, onboardingRu, onboardingPt } from './locales/onboarding.ts'
 
 /** English account dictionary. */
 export const en = {
   modelSignInRequired: 'Model unavailable. Please sign in and try again.',
   sessionExpired: 'You have signed out of your account, please log in again.',
+  ...enterpriseEn,
   ...onboardingEn,
   close: 'Close', addApiKey: 'Add API Key', retry: 'Sign in again',
   loginTitle: 'Get started', loginDescription: 'Sign in to your DeepSeek account or add an API Key to get started. Your projects and files are stored locally.',
@@ -46,6 +48,7 @@ export type AccountKey = keyof typeof en
 export const zh: Record<AccountKey, string> = {
   modelSignInRequired: '当前模型暂不可用，请登录后再试',
   sessionExpired: '登录信息已失效，请重新登录',
+  ...enterpriseZh,
   ...onboardingZh,
   close: '关闭', addApiKey: '添加 API Key', retry: '重新登录',
   loginTitle: '开始使用', loginDescription: '登录 DeepSeek 账号，或添加 API Key，即可开始使用。你的项目和文件保存在本地。',
@@ -84,6 +87,7 @@ export const zh: Record<AccountKey, string> = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
+  ...enterpriseEn,
   ...onboardingJa,
   'modelSignInRequired': 'モデルを利用できません。ログインしてから再試行してください。',
   'sessionExpired': 'アカウントからログアウトしました。もう一度ログインしてください。',
@@ -151,6 +155,7 @@ export const ja = {
 export const es = {
   modelSignInRequired: 'Modelo no disponible. Por favor inicia sesión y vuelve a intentarlo.',
   sessionExpired: 'Has cerrado sesión en tu cuenta, inicia sesión nuevamente.',
+  ...enterpriseEn,
   ...onboardingEs,
   close: 'Cerrar', addApiKey: 'Agregar clave API', retry: 'Iniciar sesión nuevamente',
   loginTitle: 'empezar', loginDescription: 'Inicie sesión en su cuenta DeepSeek o agregue una clave API para comenzar. Sus proyectos y archivos se almacenan localmente.',
@@ -191,6 +196,7 @@ export const es = {
 export const fr = {
   modelSignInRequired: 'Modèle indisponible. Veuillez vous connecter et réessayer.',
   sessionExpired: 'Vous vous êtes déconnecté de votre compte, veuillez vous reconnecter.',
+  ...enterpriseEn,
   ...onboardingFr,
   close: 'Fermer', addApiKey: 'Ajouter une clé API', retry: 'Connectez-vous à nouveau',
   loginTitle: 'Commencez', loginDescription: 'Connectez-vous à votre compte DeepSeek ou ajoutez une clé API pour commencer. Vos projets et fichiers sont stockés localement.',
@@ -231,6 +237,7 @@ export const fr = {
 export const de = {
   modelSignInRequired: 'Modell nicht verfügbar. Bitte melden Sie sich an und versuchen Sie es erneut.',
   sessionExpired: 'Sie haben sich von Ihrem Konto abgemeldet. Bitte melden Sie sich erneut an.',
+  ...enterpriseEn,
   ...onboardingDe,
   close: 'Schließen', addApiKey: 'Fügen Sie den API-Schlüssel hinzu', retry: 'Melden Sie sich erneut an',
   loginTitle: 'Fangen Sie an', loginDescription: 'Melden Sie sich bei Ihrem DeepSeek-Konto an oder fügen Sie einen API-Schlüssel hinzu, um loszulegen. Ihre Projekte und Dateien werden lokal gespeichert.',
@@ -271,6 +278,7 @@ export const de = {
 export const ru = {
   modelSignInRequired: 'Модель недоступна. Пожалуйста, войдите в систему и повторите попытку.',
   sessionExpired: 'Срок действия входа истек. Пожалуйста, войдите снова.',
+  ...enterpriseEn,
   ...onboardingRu,
   close: 'Закрыть', addApiKey: 'Добавить ключ API', retry: 'Войти снова',
   loginTitle: 'Начало работы', loginDescription: 'Войдите в свой аккаунт DeepSeek или добавьте ключ API, чтобы начать работу. Ваши проекты и файлы хранятся локально.',
@@ -311,6 +319,7 @@ export const ru = {
 export const pt = {
   modelSignInRequired: 'Modelo indisponível. Faça login e tente novamente.',
   sessionExpired: 'Você saiu da sua conta, faça login novamente.',
+  ...enterpriseEn,
   ...onboardingPt,
   close: 'Fechar', addApiKey: 'Adicionar chave API', retry: 'Faça login novamente',
   loginTitle: 'Comece', loginDescription: 'Faça login em sua conta DeepSeek ou adicione uma chave API para começar. Seus projetos e arquivos são armazenados localmente.',

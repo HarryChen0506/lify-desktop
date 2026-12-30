@@ -13,6 +13,8 @@ Server-expired account credentials clear the displayed account details and emit 
 
 ## Summary
 
+In enterprise workspaces the desktop bridge supplies employee details, primary and additional departments, and active devices. Signing out one or all other devices requires confirmation. A separate permission controls the administration link. Profile and administration pages verify identity in the browser.
+
 The Account settings section displays DeepSeek login state and offers browser sign-in and cancellation; the sidebar account menu provides Platform sign-out. Desktop users also receive a resumable introduction to account credit and presentation preferences.
 
 The sign-in dialog offers network troubleshooting only for `no-response` failures. HTTP, business, response-validation, storage, and account-stream failures retain the generic retry message.

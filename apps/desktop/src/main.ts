@@ -520,7 +520,7 @@ async function main(): Promise<void> {
       clientVersion: desktopClientVersion(),
       vault: createLifyVault(lify, supported ? safeStorage : undefined),
       open(url) {
-        awaitingBrowser = true
+        if (new URL(url).pathname.endsWith('/auth/authorize')) awaitingBrowser = true
         return shell.openExternal(url)
       },
       changed(view) {
@@ -547,6 +547,7 @@ async function main(): Promise<void> {
     const workspaces = enterpriseWindows(lify, account, {
       ...resources, clientVersion: desktopClientVersion(), locale: locale.id,
       primaryRuntime: development ? developmentPrimaryRuntime() : join(process.resourcesPath, 'runtime', 'primary-runtime'),
+      focusAccount: focus,
     }, workspaceFailed)
     try {
       welcome = await openWelcomeWindow(locale, {

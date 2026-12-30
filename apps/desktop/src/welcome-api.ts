@@ -7,6 +7,7 @@ import type { DesktopLocale } from './locale.ts'
 /** Private native welcome channels, installed only while its window exists. */
 export const WELCOME_IPC = {
   workspace: 'lify:workspace',
+  employee: 'lify:employee',
   bootFailure: 'lify:boot-failure',
   local: 'lify:local',
   enterprise: 'lify-welcome:enterprise',

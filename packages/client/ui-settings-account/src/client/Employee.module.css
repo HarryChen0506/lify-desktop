@@ -1,0 +1,13 @@
+.identity { min-width: 0; text-align: start; line-height: 17px; }
+.identity, .identity small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.identity small, .section small, .card dt { display: block; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.section { display: grid; gap: 14px; color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 22px; overflow-wrap: anywhere; }
+.row, .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row { justify-content: space-between; }
+.actions { justify-content: flex-end; }
+.card { border: 0.5px solid var(--dsw-alias-settings-card-stroke); background: var(--dsw-alias-settings-card-fill); border-radius: var(--dsw-radius-xl); padding: 4px 16px; margin: 0; }
+dl.card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 24px; padding-block: 14px; }
+.card dd { margin: 0; }
+.card .row { padding-block: 10px; }
+.card .row + .row { border-top: 0.5px solid var(--dsw-alias-settings-card-stroke); }
+.section .tag { display: inline-block; margin-inline-start: 8px; padding: 0 7px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-interactive-bg-hover); line-height: 20px; }

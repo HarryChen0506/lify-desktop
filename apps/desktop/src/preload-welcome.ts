@@ -18,6 +18,7 @@ const login = process.argv.findLast(arg => arg.startsWith('--lify-login='))
 if (process.argv.includes('--lify-workspace')) {
   if (location.protocol === 'dsh-app:' && location.hostname === 'app' && process.isMainFrame) {
     syncNativeTheme()
+    contextBridge.exposeInMainWorld('lifyEmployee', (input: unknown) => ipcRenderer.invoke(WELCOME_IPC.employee, input))
     contextBridge.exposeInMainWorld('__DSH_LOCALE__', {
       read: () => Promise.resolve({ languages: [dictionary.id], preference: dictionary.id }),
       onChange: (language: string) => { ipcRenderer.send(DESKTOP_IPC.localeChanged, language) },

@@ -227,6 +227,8 @@ Enterprise launches show a separate welcome page before starting the workspace H
 
 An online enterprise login opens the Desktop Host for the verified employee. Windows share that Host and one browser partition. The installation stores employee app data under `workspaces/<key>` and default project files separately under `projects/<key>`. The key derives from the environment, issuer, mock status and employee ID. Offline access opens a local text reader with search, copy, draft editing and text sizing. Signing out keeps this data by default. Checking the removal option before signing out deletes this employee’s app data and clears their browser partition. It leaves project files, other employees and legacy data in place. These directories share the operating system account’s file permissions.
 
+The enterprise account menu opens settings, profile, feedback or the sign-out window. The main process checks window ownership and the online session for each supported action. Device rows use session IDs. The main process sends browser tickets directly to the same issuer.
+
 The following onboarding flow applies to development without enterprise login. The API-key input starts empty and uses `autocomplete="new-password"` to ask Chromium not to autofill saved login passwords.
 
 Repeated launches and `dsh://open` keep the workspace hidden until the startup credential check or a welcome action permits entry. Entering from Welcome places keyboard focus on the document without selecting a sidebar control; Tab navigation remains available.

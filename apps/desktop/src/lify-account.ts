@@ -1,4 +1,5 @@
 /** Browser authorization for the pre-workspace Cordis context. Credentials stay in this process. */
+import { employeeCommand } from './lify-employee.ts'
 import { Context } from '@deepseek-ai/cordis'
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
@@ -155,6 +156,11 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
         continue
       }
       if (response.ok) return response.json()
+      if (response.status === 409 && init.method === 'POST') {
+        const full = z.object({ error_code: z.literal('DEVICE_LIMIT_EXCEEDED') }).safeParse(await response.json())
+        fail(attempt, full.success ? 'full' : 'invalid')
+        return
+      }
       await response.body?.cancel()
       if (wait !== undefined && [408, 429, 500, 502, 503, 504].includes(response.status)) {
         const retry = response.headers.get('retry-after')
@@ -459,6 +465,17 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
     else publish({ phase: 'idle' })
   }
 
+  async function employee(input: unknown, signal: AbortSignal, owner: string) {
+    await ensureAccess()
+    const value = session
+    if (!target || !value || value.userId !== owner) return { error: 'unavailable' }
+    return employeeCommand(input, {
+      base: target.base, userId: owner, token: value.access, signal,
+      valid: () => !signal.aborted && session === value && signedIn() && canUse('workspace'),
+      check: recheck, open: url => shell.open(url),
+    })
+  }
+
   function signedIn() {
     return !disposed && !ending && view.phase === 'signedIn'
   }
@@ -560,6 +577,7 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
         void work.finally(() => { exchanges.delete(work) })
       })
       const params = new URLSearchParams({
+        device_hint: createHash('sha256').update(deviceId).digest('base64url'),
         response_type: 'code', client_id: target.client, redirect_uri: redirect, state,
         code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
       })
@@ -622,7 +640,7 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
   })
   const recovery = restore()
   return {
-    enterprise: ctx.lifyAccount.enterprise, ensureAccess, activity, recheck, setForeground, canUse, workspaceOwner,
+    enterprise: ctx.lifyAccount.enterprise, employee, ensureAccess, activity, recheck, setForeground, canUse, workspaceOwner,
     dispose: () => ctx.fiber.dispose(),
   }
 }

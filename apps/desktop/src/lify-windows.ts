@@ -19,6 +19,7 @@ import type { resolveLifyProfile } from './lify-profile.ts'
 
 type Account = Awaited<ReturnType<typeof installLifyAccount>>
 interface Runtime {
+  focusAccount(): void
   node: string
   dsh: string
   primaryRuntime: string
@@ -109,6 +110,17 @@ export function enterpriseWindows(profile: ReturnType<typeof resolveLifyProfile>
       throw new HarnessError('Host not ready', 'LIFY_HOST_NOT_READY')
     }
     return { injections: ready.injections, streamBaseUrl: new URL(ready.url).origin }
+  })
+  ipcMain.handle(WELCOME_IPC.employee, async (event, input: unknown) => {
+    const value = owns(event)
+    if (!value.ready || !event.sender.getURL().startsWith(SCHEME + '://app/')) return { error: 'denied' }
+    if (input === 'signout') {
+      runtime.focusAccount()
+      return { ok: true }
+    }
+    const result = await account.employee(input, value.abort.signal, value.id)
+    owns(event)
+    return result
   })
   ipcMain.handle(WELCOME_IPC.local, async (event) => {
     const value = owns(event)
@@ -260,6 +272,7 @@ export function enterpriseWindows(profile: ReturnType<typeof resolveLifyProfile>
       stopped = true
       await transition()
       ipcMain.removeHandler(WELCOME_IPC.workspace)
+      ipcMain.removeHandler(WELCOME_IPC.employee)
       ipcMain.removeHandler(WELCOME_IPC.local)
       ipcMain.removeHandler(WELCOME_IPC.bootFailure)
       ipcMain.off(DESKTOP_IPC.localeChanged, languageChanged)

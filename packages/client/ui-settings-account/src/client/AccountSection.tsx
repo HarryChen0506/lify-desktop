@@ -1,4 +1,5 @@
 /** Account settings renders safe Host state and explicit login actions. */
+import { EmployeeSection } from './Employee.tsx'
 import { Big } from 'big.js'
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Button, IconRightUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -97,7 +98,11 @@ function AttemptActions({ attempt, busy, colorScheme, t, run, cancel }: {
   </div>
 }
 /** @param props - localized actions, account subscription, and the shared Platform page channel. @returns account settings UI. */
-export function AccountSection({ t, useAccount, useTheme, start, cancel, openPlatformPage, avatarFailed }: AccountSectionProps) {
+export function AccountSection(props: AccountSectionProps | Parameters<typeof EmployeeSection>[0]) {
+  return 'bridge' in props ? <EmployeeSection {...props} /> : <PlatformSection {...props} />
+}
+
+function PlatformSection({ t, useAccount, useTheme, start, cancel, openPlatformPage, avatarFailed }: AccountSectionProps) {
   const { view: state, details, avatar, failed: streamFailed } = useAccount(value => value)
   const colorScheme = useTheme(snapshot => snapshot.active.colorScheme)
   // The shared host owns the native view; this page holds only its own request,

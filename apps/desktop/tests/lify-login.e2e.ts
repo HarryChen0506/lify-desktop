@@ -93,6 +93,31 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     }
     let firstOwner: string | undefined
     const workspace = await onlineWindow()
+    const en = language === 'en'
+    await workspace.emulateMedia({ colorScheme: en ? 'dark' : 'light' })
+    async function settings(window: typeof workspace) {
+      const launcher = window.getByRole('button', { name: en ? 'Account menu' : '账号菜单' })
+      await launcher.press('Enter', { timeout: 5000 })
+      await window.getByRole('menuitem', { name: en ? 'Settings' : '设置' }).press('Enter', { timeout: 4000 })
+    }
+    await settings(workspace)
+    await workspace.getByText('lin@example.invalid').waitFor({ timeout: 5000 })
+    await workspace.getByText('技术中心 / 研发部').waitFor()
+    expect(await workspace.getByText(en ? 'Lify administration' : 'Lify 管理后台').count()).toBe(0)
+    await workspace.getByText('Office Mac', { exact: false }).first().waitFor({ timeout: 4000 })
+    const revoke = workspace.getByRole('button', { name: en ? 'Sign out device' : '退出设备' }).first()
+    await revoke.press('Enter', { timeout: 4000 })
+    await workspace.getByText(/当前设备将保持|This device will stay/).waitFor({ timeout: 4000 })
+    await workspace.keyboard.press('Escape')
+    await workspace.getByText(/当前设备将保持|This device will stay/).waitFor({ state: 'hidden' })
+    await revoke.click()
+    const confirm = workspace.getByRole('button', { name: en ? 'Sign out' : '退出登录', exact: true })
+    await confirm.click({ timeout: 4000 })
+    await workspace.getByText(/2 \/ 5/).waitFor({ timeout: 4000 })
+    await workspace.getByRole('button', { name: en ? 'Sign out all other devices' : '退出其他全部设备' }).click()
+    await confirm.click({ timeout: 4000 })
+    await workspace.getByText(/1 \/ 5/).waitFor({ timeout: 4000 })
+    await workspace.keyboard.press('Escape')
     if (language === 'zh-CN') {
       const data = join(home, '.lify-mock', 'workspaces')
       const [firstKey] = readdirSync(data)
@@ -114,6 +139,17 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
         return onlineWindow()
       }
       const second = await switchTo('manager')
+      await settings(second)
+      const opened = app.waitForEvent('window', { timeout: 5000 })
+      await second.getByRole('button', { name: 'Lify 管理后台' }).click({ timeout: 5000 })
+      const portalPage = await opened
+      await portalPage.locator('[value=engineer]').click()
+      await portalPage.getByText(/账号不一致/).waitFor()
+      await portalPage.locator('[value=manager]').click()
+      await portalPage.getByText(/Administration/).waitFor()
+      await portalPage.reload()
+      await portalPage.getByText(/链接已失效/).waitFor()
+      await portalPage.close()
       expect(workspace.isClosed() && other.isClosed()).toBe(true)
       expect(await second.evaluate(() => localStorage.getItem('isolation'))).toBeNull()
       await second.evaluate(() => { localStorage.setItem('isolation', 'employee-b') })
