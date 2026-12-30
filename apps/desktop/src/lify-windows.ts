@@ -1,9 +1,11 @@
 /** A single authenticated owner shares one Host across its windows. No Host runs in local-only mode. */
+import { randomUUID } from 'node:crypto'
+import { enterpriseOverlay, modelChannel } from './lify-models.ts'
 import { approveInterruption } from './lify-tasks.ts'
 import type { lifyBackground } from './lify-background.ts'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { app, BrowserWindow, ipcMain, nativeTheme, session } from 'electron'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DesktopHostProcess, type DesktopHostReady } from './host-process.ts'
 import { DesktopProjectManager } from './project-manager.ts'
@@ -37,6 +39,7 @@ interface Owner {
   id: string
   space: LifyWorkspace
   browser: Electron.Session
+  policyVersion?: number
   online: boolean
   abort: AbortController
   windows: Set<BrowserWindow>
@@ -170,11 +173,28 @@ export function enterpriseWindows(profile: ReturnType<typeof resolveLifyProfile>
     const paths = resolveDesktopPaths(space.home)
     await new DesktopProjectManager(paths, runtime).applyRelease()
     if (!authorized(value)) return
+    const policy = account.modelPolicy()
+    if (!policy || !profile.api) throw new HarnessError('Missing model policy', 'LIFY_NO_POLICY')
+    value.policyVersion = policy.version
+    const overlay = join(space.desktop, 'lify-managed.json')
+    const personal = !app.isPackaged && profile.environment === 'dev' && process.env.LIFY_PERSONAL_PROVIDERS === '1'
+    const temp = overlay + '.' + randomUUID()
+    writeFileSync(temp, JSON.stringify(enterpriseOverlay(policy.defaultModel, personal)), { mode: 0o600, flag: 'wx' })
+    renameSync(temp, overlay)
+    const routes = {
+      models: policy.models, searchURL: policy.searchURL, endpoint: profile.api + '/lify/v1/chat/completions', locale: runtime.locale,
+    }
     value.host = new DesktopHostProcess(runtime.node, runtime.dsh, paths.profile, {
       onOutcome(success) {
         if (authorized(value) && ![...value.windows].some(w => w.isFocused())) runtime.background.outcome(success)
       },
-      environment: { ...space.environment, LIFY_EMPLOYEE_HOST: '1', DSH_CLIENT_VERSION: runtime.clientVersion },
+      channels: [modelChannel({
+        policy, signal: value.abort.signal, language: () => runtime.locale,
+        window: () => [...value.windows].find(window => !window.isDestroyed() && window.webContents.getURL().startsWith(SCHEME + '://app/')),
+        issue: (model, signal) => account.issueModel(value.id, policy.version, model, signal),
+      })],
+      environment: { ...space.environment, LIFY_EMPLOYEE_HOST: '1', DSH_CLIENT_VERSION: runtime.clientVersion,
+        LIFY_MODEL_ROUTES: JSON.stringify(routes), LIFY_OVERLAY: overlay },
       primaryRuntime: runtime.primaryRuntime, packageManager: runtime,
       onFailure() {
         if (authorized(value)) {
@@ -243,7 +263,8 @@ export function enterpriseWindows(profile: ReturnType<typeof resolveLifyProfile>
   function transition(online?: boolean, clear = false, local = false, visible = true) {
     const id = account.workspaceOwner()
     const ticket = generation
-    if (online === undefined || owner?.online !== online || owner.id !== id) {
+    if (online === undefined || owner?.online !== online || owner.id !== id
+      || (online && owner.policyVersion !== account.modelPolicy()?.version)) {
       generation++
       invalidate()
     }
@@ -271,6 +292,7 @@ export function enterpriseWindows(profile: ReturnType<typeof resolveLifyProfile>
 
   return {
     transition,
+    policyVersion: () => owner?.policyVersion,
     hasWindows: () => !!owner?.windows.size,
     language: () => runtime.locale,
     async approve(quit: boolean, parent: BrowserWindow | undefined) {

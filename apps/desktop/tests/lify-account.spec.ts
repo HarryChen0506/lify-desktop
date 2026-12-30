@@ -616,3 +616,23 @@ it('keeps tickets, device credentials and employee IDs out of workspace replies'
   expect(await run('profile')).toEqual({ error: 'unavailable' })
   expect(f.opened).toHaveLength(2)
 })
+
+it('requires an online matching employee, current policy and assigned model for each grant', async () => {
+  const f = await fixture()
+  f.controls.search = true
+  await f.login()
+  const signal = new AbortController().signal
+  expect(f.modelPolicy()?.searchURL).toBe(f.env.LIFY_MOCK_ORIGIN + '/searxng/search')
+  expect(await f.issueModel('mock-002', 1, 'lify-internal', signal)).toBeUndefined()
+  expect(await f.issueModel('mock-001', 1, 'missing', signal)).toBeUndefined()
+  expect(await f.issueModel('mock-001', 1, 'lify-internal', signal)).toMatch(/^[\w-]{43}$/)
+  f.controls.version++
+  f.controls.noModels = true
+  await f.recheck()
+  expect(f.modelPolicy()).toMatchObject({ version: 2, defaultModel: null, models: [] })
+  expect(await f.issueModel('mock-001', 1, 'lify-internal', signal)).toBeUndefined()
+  expect(await f.issueModel('mock-001', 2, 'lify-internal', signal)).toBeUndefined()
+  f.controls.unavailable = true
+  await f.recheck()
+  expect(f.modelPolicy()).toBeUndefined()
+})

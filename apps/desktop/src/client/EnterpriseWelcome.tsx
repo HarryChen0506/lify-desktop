@@ -20,7 +20,8 @@ const zh = {
   mock: '模拟登录', idle: '欢迎使用 Lify', hint: '请在浏览器中确认企业账号',
   start: '登录企业账号', opening: '正在打开浏览器…', waiting: '请在浏览器中确认登录',
   wait: '请在 5 分钟内完成授权', checking: '正在验证账号和权限…', reopen: '重新打开浏览器',
-  cancel: '取消', retry: '重新登录', error: '登录未完成', signedIn: '已登录', switch: '切换账号',
+  cancel: '取消', retry: '重新登录', error: '登录未完成', signedIn: '已登录',
+  noModels: '尚未开通模型服务，请联系管理员。', switch: '切换账号',
   configuration: '请联系管理员检查企业登录配置和连接保护。',
   browser: '无法打开浏览器，请检查默认浏览器设置。',
   listener: '无法接收登录结果，请检查本机回环连接策略。',
@@ -47,6 +48,7 @@ const en: Record<keyof typeof zh, string> = {
   start: 'Sign in with work account', opening: 'Opening your browser…', waiting: 'Confirm sign-in in your browser',
   wait: 'Complete sign-in within 5 minutes.', checking: 'Verifying your account and permissions…',
   reopen: 'Reopen browser', cancel: 'Cancel', retry: 'Try again', error: 'Sign-in incomplete', signedIn: 'Signed in',
+  noModels: 'No models available. Contact your administrator.',
   switch: 'Switch account', configuration: 'Ask your administrator to check sign-in settings and transport protection.',
   browser: 'Check your default browser settings and try again.',
   listener: 'Check whether your device allows local loopback connections.',
@@ -95,6 +97,7 @@ export function EnterprisePage({ api }: { api: EnterpriseWelcome }) {
       <section id="auth-page" className="key-heading enterprise-status" aria-live="polite">
         <h1 id="auth-status">{phase === 'signedIn' && view.temporary ? m.temporaryTitle : m[phase]}</h1>
         {detail && <p>{detail}</p>}
+        {phase === 'signedIn' && view.noModels && <p>{m.noModels}</p>}
         {view.interruptedAt !== undefined && <p>{m.interrupted} · {new Date(view.interruptedAt).toLocaleString(api.id)}<br />{m.review}</p>}
       </section>
       <div className="actions" ref={actions}>

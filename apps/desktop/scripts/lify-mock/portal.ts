@@ -5,9 +5,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { gateway, type Usage } from './gateway.ts'
 import { MockGrants } from './grants.ts'
 
-async function handle(request: IncomingMessage, response: ServerResponse, origin: string, grants: MockGrants) {
+async function handle(request: IncomingMessage, response: ServerResponse, origin: string, grants: MockGrants, usage: Usage[]) {
   const id = randomUUID()
   response.setHeader('x-request-id', id)
   response.setHeader('Cache-Control', 'no-store')
@@ -18,6 +19,7 @@ async function handle(request: IncomingMessage, response: ServerResponse, origin
     || (request.headers.origin !== undefined && request.headers.origin !== origin)) {
     return response.writeHead(403).end()
   }
+  if (url.pathname === '/api/lify/v1/chat/completions') return gateway(request, response, grants, id, usage)
   let form: URLSearchParams | undefined
   if (request.method === 'POST') {
     const type = request.headers['content-type']?.split(';')[0]
@@ -33,6 +35,11 @@ async function handle(request: IncomingMessage, response: ServerResponse, origin
     form = new URLSearchParams(data)
   } else if (request.method !== 'GET') return response.writeHead(405).end()
 
+  if (url.pathname === '/searxng/search' && grants.controls.search && form?.get('format') === 'json' && form.get('q')) {
+    grants.searches++
+    return response.writeHead(grants.controls.failSearch ? 503 : 200, { 'content-type': 'application/json' })
+      .end(JSON.stringify({ results: [{ title: 'Lify Dev', url: 'https://example.invalid/', content: 'Mock search result' }] }))
+  }
   const version = request.headers['x-lify-version']
   if (typeof version === 'string') grants.controls.clientVersion = version
   const result = grants.respond(url, form, request.headers.authorization, id, String(request.headers['x-lify-nonce'] ?? ''))
@@ -53,8 +60,10 @@ export async function startMockPortal(env: NodeJS.ProcessEnv) {
     throw new Error('Lify: mock authorization requires LIFY_MOCK_AUTH=1 in source dev. Unset it for normal startup.')
   }
   const grants = new MockGrants()
+  const usage: Usage[] = []
+  grants.controls.search = env.LIFY_MOCK_SEARCH === '1'
   const server = createServer((request, response) => {
-    void handle(request, response, origin, grants).catch(() => {
+    void handle(request, response, origin, grants, usage).catch(() => {
       console.error('Lify: mock Portal request failed')
       if (response.headersSent) response.destroy()
       else response.writeHead(500).end()
@@ -69,7 +78,8 @@ export async function startMockPortal(env: NodeJS.ProcessEnv) {
   }
   const origin = `http://127.0.0.1:${address.port}`
   return {
-    origin, verificationKey: grants.verificationKey, controls: grants.controls,
+    origin, usage, searches: () => grants.searches, tools: () => grants.tools,
+    verificationKey: grants.verificationKey, controls: grants.controls,
     async close() {
       const closed = once(server, 'close')
       server.close()

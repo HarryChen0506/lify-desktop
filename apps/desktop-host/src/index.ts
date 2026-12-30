@@ -14,6 +14,7 @@ import type {} from '@deepseek-ai/dsh-deepseek-account'
 import { localDragResource } from './file-drag.ts'
 import * as sharedTexture from './shared-texture.ts'
 
+import { installLifyProviders } from './lify-provider.ts'
 import { installDesktopUpdateTaskControl } from './update-tasks.ts'
 import { installDesktopQuitInspection, installLifyOutcomes } from './quit-inspection.ts'
 import { installPlatformSessionPublisher } from './platform-session.ts'
@@ -24,6 +25,12 @@ import * as DesktopAuthentication from '@deepseek-ai/dsh-host-authentication-des
 async function main(): Promise<void> {
   const runId = randomUUID() as PluginOperationRunId
   const enterprise = process.env.LIFY_EMPLOYEE_HOST === '1'
+  const routes = process.env.LIFY_MODEL_ROUTES
+  const overlay = process.env.LIFY_OVERLAY
+  if (enterprise && (!routes || !overlay || !isAbsolute(overlay))) throw new Error('Missing employee configuration')
+  delete process.env.LIFY_MODEL_ROUTES
+  delete process.env.LIFY_OVERLAY
+  delete process.env.LIFY_EMPLOYEE_HOST
   const authentication = receiveDesktopSecret(process)
   if (process.connected) process.send?.({ type: 'starting', runId }, (error) => {
     if (error !== null) authentication.dispose()
@@ -60,7 +67,7 @@ async function main(): Promise<void> {
     environment: loadLayeredEnv('dsh'),
     profile: 'desktop',
     resolvedProfile: { profile, installAnchor },
-    patchFiles: [],
+    patchFiles: enterprise && overlay ? [overlay] : [],
     args: ['--no-open', '--host', '127.0.0.1', '--port', '0'],
     ...(pnpm === undefined ? {} : {
       packageManager: {
@@ -162,6 +169,7 @@ async function main(): Promise<void> {
     authentication.dispose()
   }, 'desktop-host: authentication channel')
   installOperationDiagnostics(ctx, record => send({ type: 'plugin-operation', record }), 32, runId)
+  if (enterprise && routes) installLifyProviders(ctx, routes)
   control.updateTasks = installDesktopUpdateTaskControl(ctx)
   control.quitInspection = installDesktopQuitInspection(ctx)
   if (enterprise) installLifyOutcomes(ctx, (success) => {
@@ -169,7 +177,7 @@ async function main(): Promise<void> {
   })
   if (receiverPath !== undefined) ctx.provide('desktopFrameReceiver', { path: receiverPath })
   await ctx.plugin(sharedTexture)
-  installPlatformSessionPublisher(ctx, (session) => {
+  if (!enterprise) installPlatformSessionPublisher(ctx, (session) => {
     if (process.connected) process.send?.({ type: 'platform-session', session })
   })
   await ctx.plugin(DesktopAuthentication, { readSecret: () => secret }).await()

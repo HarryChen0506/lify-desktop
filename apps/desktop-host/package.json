@@ -18,6 +18,10 @@
     "cordis.patch.yml"
   ],
   "dependencies": {
+    "eventsource-parser": "3.1.0",
+    "zod": "4.6.6",
+    "@deepseek-ai/dsh-llm": "workspace:*",
+    "@deepseek-ai/dsh-web": "workspace:*",
     "koffi": "3.1.1",
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh": "workspace:*",

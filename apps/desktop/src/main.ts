@@ -535,6 +535,7 @@ async function main(): Promise<void> {
       changed: display,
     })
     function presentation(view: EnterpriseView): EnterpriseView {
+      if (view.phase === 'signedIn' && !account.modelPolicy()?.models.length) view = { ...view, noModels: true }
       return interruptedAt === undefined ? view : { ...view, interruptedAt }
     }
     function display(view: EnterpriseView) {
@@ -544,7 +545,7 @@ async function main(): Promise<void> {
       if (mode && view.phase !== 'signedIn' && view.phase !== 'renewing' && view.phase !== 'saving') interruptedAt = Date.now()
       if (view.phase === 'signedIn' || view.phase === 'offline') {
         const online = view.phase === 'signedIn'
-        if (online !== mode) {
+        if (online !== mode || (online && workspaces.policyVersion() !== account.modelPolicy()?.version)) {
           mode = online
           void workspaces.transition(online, false, false, !hidden)
         }

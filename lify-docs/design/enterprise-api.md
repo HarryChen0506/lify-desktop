@@ -52,7 +52,9 @@
 | 同页选择取消、拒绝或设备已满 | 303 返回原 `state` 和 `error=access_denied`。取消无附加码，后两者分别带 `error_code=LIFY_ACCESS_DENIED`、`error_code=DEVICE_LIMIT_EXCEEDED`。无效回调直接返回 400。 |
 | `POST /auth/token`，表单见上文 | 成功返回 `{"token_type":"Bearer","access_token":"<access>","expires_in":7200,"refresh_token":"<refresh>"}`。授权码过期、重复或 PKCE 不匹配返回 400 和 `{"error":"invalid_grant"}`。 |
 | `POST /auth/token`，刷新表单 | 使用同一客户端和当前刷新令牌轮换两枚令牌。重放已用刷新令牌会撤销该会话。超期、已撤销或重放返回 `invalid_grant`。 |
-| `GET /auth/me`、`GET /client/config` | 下列业务请求均带 `Authorization: Bearer <access>`。成功时 `data` 分别取样例里的员工和配置。模型列表为空。 |
+| `GET /auth/me`、`GET /client/config` | 除模型推理外，下列业务请求均带 `Authorization: Bearer <access>`。成功时 `data` 分别取样例里的员工和配置。林示例可用内网和外部模型，陈示例仅可用内网模型。配置含 `models`、`defaultModel` 和可选的 `searchURL`。 |
+| `POST /auth/model-grant` | 员工令牌只交给授权端点。表单字段 `model` 指定模型，响应 `data.ticket` 仅能在 60 秒内调用该模型一次。 |
+| `POST /v1/chat/completions` | 只接受调用凭证作为 Bearer，JSON 含 `model`、`messages` 和 `stream: true`。返回 OpenAI 格式 SSE，模拟范围见[网关](enterprise-model-gateway.md#本地模拟)。 |
 | `GET /auth/session` | 返回签名离线凭证，含 `configVersion`、姓名、主部门、使用权限、挑战值及毫秒时间戳 `issuedAt` 和 `expiresAt`。 |
 | `POST /auth/activity`，空表单 | 验证当前访问令牌，按服务端时间延长滚动期限，最多到首次授权后 90 天。返回 `{"ok":true}`。查询、启动及令牌轮换都不续期。 |
 | `POST /auth/revoke`，空请求体 | 重复撤销返回 `{"ok":true}`。随后查询返回 401 和 `{"ok":false,"message":"Mock request refused","requestId":"<id>","details":{"code":"SESSION_REVOKED"}}`，编号与响应头一致。 |

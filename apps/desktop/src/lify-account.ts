@@ -274,7 +274,9 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
       }
     }
     if (closed()) return
+    const changed = cached && cached.settings.version !== verified.settings.version
     cached = verified
+    if (changed) value.display = { ...value.display }
     activate(value)
   }
 
@@ -471,6 +473,32 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
     else publish({ phase: 'idle' })
   }
 
+  function modelPolicy() {
+    if (signedIn() && cached) return cached.settings
+  }
+
+  async function issueModel(owner: string, version: number, model: string, signal: AbortSignal) {
+    await ensureAccess()
+    const value = session
+    const policy = modelPolicy()
+    if (!target || !value || value.userId !== owner || !canUse('model') || policy?.version !== version
+      || !policy.models.some(item => item.id === model)) return
+    const response = await fetch(target.base + '/auth/model-grant', {
+      method: 'POST', credentials: 'omit', redirect: 'error', body: new URLSearchParams({ model }),
+      signal: AbortSignal.any([signal, lifetime.signal, AbortSignal.timeout(15_000)]),
+      headers: { Authorization: 'Bearer ' + value.access, 'x-lify-version': clientVersion },
+    })
+    if (!response.ok) {
+      await response.body?.cancel()
+      if (value === session) await recheck()
+      return
+    }
+    const parsed = z.object({
+      ok: z.literal(true), data: z.object({ ticket: z.string().regex(/^[\w-]{43}$/) }),
+    }).safeParse(await response.json())
+    if (parsed.success && session === value && modelPolicy()?.version === version && canUse('model')) return parsed.data.data.ticket
+  }
+
   async function employee(input: unknown, signal: AbortSignal, owner: string) {
     await ensureAccess()
     const value = session
@@ -646,7 +674,8 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
   })
   const recovery = restore()
   return {
-    enterprise: ctx.lifyAccount.enterprise, employee, ensureAccess, activity, afterWake, recheck, setForeground, canUse, workspaceOwner,
+    enterprise: ctx.lifyAccount.enterprise, employee, modelPolicy, issueModel,
+    ensureAccess, activity, afterWake, recheck, setForeground, canUse, workspaceOwner,
     dispose: () => ctx.fiber.dispose(),
   }
 }

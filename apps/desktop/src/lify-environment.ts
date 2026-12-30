@@ -2,7 +2,7 @@
 import { lifyVerificationKey } from './lify-policy.ts'
 import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync } from 'node:fs'
-import { isIPv4 } from 'node:net'
+import { lifyEndpoint } from './lify-endpoint.ts'
 import { isAbsolute, join } from 'node:path'
 
 /** Stable installation identities independent of product display names. */
@@ -38,19 +38,6 @@ function readDeploymentFile(file: string): unknown {
   }
 }
 
-function endpoint(value: unknown, environment: LifyEnvironment): URL {
-  const match = typeof value === 'string' && /^https?:\/\/(localhost|[\d.]+):([1-9]\d{0,4})(\/[a-zA-Z0-9._~/-]*)?$/u.exec(value)
-  const ip = match && match[1]
-  if (!ip || (!isIPv4(ip) && ip !== 'localhost') || Number(match[2]) > 65535
-    || match[3]?.split('/').some(part => part === '.' || part === '..')) {
-    throw new Error('Lify: expected an IP address, explicit port and fixed service path')
-  }
-  if (!/^(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.)/u.test(ip) && !(environment === 'dev' && (ip === '127.0.0.1' || ip === 'localhost'))) {
-    throw new Error('Lify: service address outside the allowed private network')
-  }
-  return new URL(match[0])
-}
-
 /**
  * Read the private Portal registry. Unconfigured source checkouts can still run offline.
  * @param env - Launcher or release variables.
@@ -64,9 +51,9 @@ export function readLifyPortals(env: NodeJS.ProcessEnv) {
   if (!input || typeof input !== 'object' || Object.keys(input).length !== 3) throw new Error('Lify: invalid Portal registry')
   const fields = input as Record<string, unknown>
   const portals = {
-    dev: endpoint(fields.dev, 'dev').href,
-    test: endpoint(fields.test, 'test').href,
-    prod: endpoint(fields.prod, 'prod').href,
+    dev: lifyEndpoint(fields.dev, 'dev').href,
+    test: lifyEndpoint(fields.test, 'test').href,
+    prod: lifyEndpoint(fields.prod, 'prod').href,
   }
   if (new Set(Object.values(portals).map(value => new URL(value).hostname)).size !== 3) {
     throw new Error('Lify: Portal environments must use distinct hosts')
@@ -115,9 +102,9 @@ export function parseLifyManifest(input: unknown, appId: unknown, digest: unknow
   for (const key of ['revision', 'clientId', 'audience']) {
     if (!/^[\w.-][\w.:-]{0,127}$/u.test(String(fields[key]))) throw new Error(`Lify: invalid ${key}`)
   }
-  const portal = endpoint(fields.portal, env)
+  const portal = lifyEndpoint(fields.portal, env)
   if (fields.api !== lifyApiRoot(portal.href)) throw new Error('Lify: API must use the selected Portal /api prefix')
-  if (endpoint(fields.issuer, env).origin !== portal.origin) throw new Error('Lify: issuer must belong to Portal')
+  if (lifyEndpoint(fields.issuer, env).origin !== portal.origin) throw new Error('Lify: issuer must belong to Portal')
   if (createHash('sha256').update(JSON.stringify(input)).digest('hex') !== digest) throw new Error('Lify: unapproved deployment digest')
   return Object.freeze(input as LifyManifest)
 }

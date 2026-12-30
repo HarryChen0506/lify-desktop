@@ -20,6 +20,7 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     onTestFinished(() => { rmSync(home, { recursive: true, force: true }) })
     const portal = await startMockPortal({ LIFY_MOCK_AUTH: '1' })
     onTestFinished(() => portal.close())
+    portal.controls.search = language === 'zh-CN'
     const directory = join(home, '.lify-mock', 'electron-user-data')
     writeDesktopLocaleCache(directory, language)
     const executablePath: unknown = createRequire(import.meta.url)('electron')
@@ -40,6 +41,7 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
         LIFY_ENV: 'dev', LIFY_MOCK_AUTH: '1', LIFY_MOCK_ORIGIN: portal.origin, LIFY_MOCK_PUBLIC_KEY: portal.verificationKey },
     })
     let app = await launch()
+    app.context().setDefaultTimeout(12_000)
     onTestFinished(() => app.close())
     const page = await app.firstWindow()
     await page.waitForLoadState('load')
@@ -114,6 +116,38 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
       }, randomUUID())
       expect(created).toBe(true)
     }
+    if (en) {
+      await workspace.getByText('Lify Local · Internal').first().waitFor({ timeout: 4000 })
+      const editor = workspace.locator('[contenteditable=true]:visible').first()
+      await editor.fill('Hello', { timeout: 4000 })
+      await editor.press('Enter')
+      await workspace.getByText('Lify Dev · lify-internal').first().waitFor({ timeout: 5000 })
+      expect(portal.tools()).toEqual({ search: false, fetch: true, read: true })
+      expect(portal.usage).toHaveLength(1)
+      await workspace.getByText('Lify Local · Internal').first().click({ timeout: 4000 })
+      await workspace.getByText('Model', { exact: true }).click({ timeout: 4000 })
+      await workspace.getByText('Lify Cloud · External').first().click({ timeout: 4000 })
+      const warning = await app.evaluateHandle(({ dialog }) => {
+        const prompts: string[] = []
+        dialog.showMessageBox = async (_parent: Electron.BaseWindow | Electron.MessageBoxOptions, options?: Electron.MessageBoxOptions) => {
+          prompts.push(options?.detail ?? '')
+          return { response: prompts.length === 1 ? 0 : 1, checkboxChecked: false }
+        }
+        return prompts
+      })
+      await editor.fill('Cancel this')
+      await editor.press('Enter')
+      await expect.poll(() => warning.jsonValue()).toEqual([expect.stringContaining('earlier conversation context')])
+      expect(portal.usage.every(row => row.source === 'internal')).toBe(true)
+      await editor.fill('Allow this')
+      await editor.press('Enter')
+      await workspace.getByText('Lify Dev · lify-external').first().waitFor({ timeout: 5000 })
+      expect(portal.usage.filter(row => row.source === 'external')).toHaveLength(1)
+      await editor.fill('Continue')
+      await editor.press('Enter')
+      await expect.poll(() => portal.usage.filter(row => row.source === 'external').length).toBe(2)
+      expect(await warning.jsonValue()).toHaveLength(2)
+    }
     await settings(workspace)
     await workspace.getByText('lin@example.invalid').waitFor({ timeout: 5000 })
     await workspace.getByText('技术中心 / 研发部').waitFor()
@@ -153,6 +187,11 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
         return onlineWindow()
       }
       const second = await switchTo('manager')
+      const editor = second.locator('[contenteditable=true]:visible').first()
+      await editor.fill('Lify search demo')
+      await editor.press('Enter')
+      await second.getByText('Lify Dev · lify-internal').first().waitFor({ timeout: 10_000 })
+      expect(portal.searches()).toBe(1)
       await settings(second)
       const opened = app.waitForEvent('window', { timeout: 5000 })
       await second.getByRole('button', { name: 'Lify 管理后台' }).click({ timeout: 5000 })

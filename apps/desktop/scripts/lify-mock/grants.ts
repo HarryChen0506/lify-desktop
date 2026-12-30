@@ -90,7 +90,9 @@ interface Session {
 export class MockGrants {
   private readonly keys = generateKeyPairSync('ed25519')
   readonly verificationKey = this.keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64')
-  readonly controls = { deviceLimit: 5, clientVersion: '', version: 1, offlineHours: 8, unavailable: false, incompatible: false, revoked: false }
+  readonly controls = {
+    noModels: false, search: false, failSearch: false, failModel: false, streamDelay: 15,
+    deviceLimit: 5, clientVersion: '', version: 1, offlineHours: 8, unavailable: false, incompatible: false, revoked: false }
 
   private signed(data: object) {
     const signature = sign(null, Buffer.from(JSON.stringify(data)), this.keys.privateKey).toString('base64url')
@@ -100,6 +102,41 @@ export class MockGrants {
   private readonly grants = new Map<string, Grant>()
   private readonly sessions = new Map<string, Session>()
   private readonly refreshes = new Map<string, Session>()
+
+  tools = { search: false, fetch: false, read: false }
+  searches = 0
+  streams = 0
+
+  /** Recheck the current login between streamed chunks.
+   * @param device - Session identifier returned by admission.
+   * @returns Whether the login still has model access.
+   */
+  canStream(device: string) {
+    if (this.controls.revoked || this.controls.unavailable || this.controls.noModels) return false
+    return [...this.sessions.values()].some(s => s.id === device && !s.revoked && s.rolling > Date.now())
+  }
+
+  private readonly calls = new Map<string, { session: Session; model: string; expires: number }>()
+  private models(employee: Employee) {
+    return config.models.filter(m => !this.controls.noModels && (m.source === 'internal' || employee === 'engineer'))
+  }
+
+  /** Consume a single inference grant before dispatch.
+   * @param authorization - Model-only bearer header.
+   * @param model - Requested route.
+   * @returns Metering identity or no admission.
+   */
+  admit(authorization: string | undefined, model: string) {
+    const key = digest(authorization?.match(/^Bearer ([\w-]{43})$/)?.[1] ?? '')
+    const grant = this.calls.get(key)
+    this.calls.delete(key)
+    if (!grant || grant.model !== model || grant.expires <= Date.now() || this.controls.revoked || this.controls.unavailable) return
+    const { session } = grant
+    const route = this.models(session.employee).find(m => m.id === model)
+    if (!route || session.revoked || session.rolling <= Date.now()) return
+    const { user } = employees[session.employee]
+    return { user: user.userId, department: user.primaryDepartmentId, device: session.id, model, source: route.source }
+  }
 
   private readonly tickets = new Map<string, { session: Session; target: string; expires: number }>()
 
@@ -233,6 +270,14 @@ export class MockGrants {
     }
     const profile = employees[session.employee]
     const success = (data: object) => ({ status: 200, body: { ok: true, data } })
+    if (path === '/api/lify/auth/model-grant' && form) {
+      for (const [key, grant] of this.calls) if (grant.expires <= Date.now()) this.calls.delete(key)
+      const model = field(form, 'model')
+      if (!this.models(session.employee).some(m => m.id === model)) return failure(403, 'MODEL_FORBIDDEN')
+      const ticket = opaque()
+      this.calls.set(digest(ticket), { session, model, expires: Date.now() + 60_000 })
+      return success({ ticket })
+    }
     if (path === '/api/lify/auth/portal-link' && form) {
       const target = field(form, 'target')
       if (!['profile', 'admin', 'feedback'].includes(target)) return invalid
@@ -262,7 +307,9 @@ export class MockGrants {
     switch (path) {
       case '/api/lify/auth/me': return success(profile)
       case '/api/lify/client/config': return this.signed({
-        ...config, deviceLimit: this.controls.deviceLimit, kind: 'config', issuer: url.origin, userId: profile.user.userId, deviceId: session.deviceId,
+        ...config, models: this.models(session.employee), defaultModel: this.controls.noModels ? null : config.defaultModel,
+        ...(this.controls.search ? { searchURL: url.origin + '/searxng/search' } : {}),
+        deviceLimit: this.controls.deviceLimit, kind: 'config', issuer: url.origin, userId: profile.user.userId, deviceId: session.deviceId,
         version: this.controls.version, offlineHours: this.controls.offlineHours,
       })
       case '/api/lify/auth/session': {

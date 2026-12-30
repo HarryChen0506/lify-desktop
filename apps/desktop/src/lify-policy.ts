@@ -3,6 +3,7 @@ import { createPublicKey, randomUUID, verify } from 'node:crypto'
 import { lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { lifyEndpoint } from './lify-endpoint.ts'
 
 /**
  * Load the installation ID independently of any employee's recovery file.
@@ -43,7 +44,12 @@ const config = z.strictObject({
   ...binding, kind: z.literal('config'), version,
   offlineHours: z.number().int().nonnegative().max(2160), deviceLimit: version,
   foregroundMinutes: version.max(1440), backgroundMinutes: version.max(1440),
-  models: z.array(z.string().min(1)), defaultModel: z.string().nullable(),
+  models: z.array(z.strictObject({
+    id: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/), name: z.string().trim().min(1).max(100),
+    source: z.enum(['internal', 'external']), contextWindow: version,
+  })),
+  defaultModel: z.string().nullable(),
+  searchURL: z.string().min(1).optional(),
 })
 const lease = z.strictObject({
   ...binding, kind: z.literal('offline'), configVersion: version,
@@ -81,10 +87,13 @@ export function verifyLifyPolicy(record: PolicyRecord, owner: Owner, nonce?: str
       || data.userId !== owner.userId || data.deviceId !== owner.deviceId) throw new Error('Lify: untrusted policy')
   }
   const settings = config.parse(record.config.data)
+  if (settings.searchURL) lifyEndpoint(settings.searchURL, z.enum(['dev', 'test', 'prod']).parse(owner.environment))
   const grant = lease.parse(record.lease.data)
   if (settings.version !== grant.configVersion || (nonce !== undefined && grant.nonce !== nonce)
     || grant.expiresAt < grant.issuedAt || grant.expiresAt - grant.issuedAt > settings.offlineHours * 3_600_000
-    || (settings.defaultModel !== null && !settings.models.includes(settings.defaultModel))) {
+    || new Set(settings.models.map(m => m.id)).size !== settings.models.length
+    || (settings.models.length === 0 ? settings.defaultModel !== null
+      : !settings.models.some(m => m.id === settings.defaultModel && m.source === 'internal'))) {
     throw new Error('Lify: inconsistent policy')
   }
   return { settings, grant }

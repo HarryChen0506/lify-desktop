@@ -80,7 +80,8 @@ async function fixture() {
       method: path === '/auth/revoke' ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + token, 'x-lify-nonce': random() },
     })
   }
-  return { controls: portal.controls, api, url, decide, exchange, cancel, read, exchanges: () => exchanges, access: () => access }
+  return { usage: portal.usage, controls: portal.controls, api, url, decide, exchange, cancel, read,
+    exchanges: () => exchanges, access: () => access }
 }
 
 it('confirms the employee and exchanges once before reading the profile, session and config', async () => {
@@ -94,7 +95,7 @@ it('confirms the employee and exchanges once before reading the profile, session
   expect(await (await f.read('/auth/me')).json()).toMatchObject({
     ok: true, data: { user: { userId: 'mock-001', departments: [{ isPrimary: true }, { isPrimary: false }] } },
   })
-  expect(await (await f.read('/client/config')).json()).toMatchObject({ data: { version: 1, models: [] } })
+  expect(await (await f.read('/client/config')).json()).toMatchObject({ data: { version: 1, defaultModel: 'lify-internal' } })
   expect(await (await f.read('/auth/session')).json()).toMatchObject({ data: { configVersion: 1, canUseLify: true } })
   expect(await (await f.exchange(target.searchParams.get('code') ?? '')).json()).toEqual({ error: 'invalid_grant' })
   for (let i = 0; i < 2; i++) expect(await (await f.read('/auth/revoke')).json()).toEqual({ ok: true })
@@ -244,4 +245,55 @@ it('refuses another employee’s devices, self-revocation and unauthorized brows
   expect((await visit('manager')).status).toBe(409)
   expect((await visit('cancel')).status).toBe(200)
   expect((await visit('engineer')).status).toBe(410)
+})
+
+async function inference(employee = 'engineer') {
+  const f = await fixture()
+  await fetch(await f.decide(employee))
+  const model = 'lify-internal'
+  const issue = (route = model) => fetch(f.api + '/auth/model-grant', {
+    method: 'POST', body: new URLSearchParams({ model: route }), headers: { authorization: 'Bearer ' + f.access() },
+  })
+  async function ticket() {
+    return z.object({ data: z.object({ ticket: z.string() }) }).parse(await (await issue()).json()).data.ticket
+  }
+  function stream(key: string, route = model) {
+    return fetch(f.api + '/v1/chat/completions', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
+      body: JSON.stringify({ stream: true, model: route, messages: [{ role: 'user', content: 'private prompt' }] }),
+    })
+  }
+  return { ...f, issue, ticket, stream }
+}
+
+it('binds one model call to an employee and route, with no prompt or estimated usage in the ledger', async () => {
+  const f = await inference('manager')
+  expect((await f.issue('lify-external')).status).toBe(403)
+  expect((await f.stream(f.access())).status).toBe(403)
+  expect((await f.stream(await f.ticket(), 'lify-external')).status).toBe(403)
+  const key = await f.ticket()
+  const response = await f.stream(key)
+  expect(await response.text()).toContain('data: [DONE]')
+  expect((await f.stream(key)).status).toBe(403)
+  expect(f.usage).toMatchObject([{ user: 'mock-002', department: 'd2', source: 'internal', status: 'success' }])
+  expect(JSON.stringify(f.usage)).not.toMatch(/private prompt|tokens|Lify Dev/i)
+  const outstanding = await f.ticket()
+  await f.read('/auth/revoke')
+  expect((await f.stream(outstanding)).status).toBe(403)
+})
+
+it('releases cancelled streams, interrupts withdrawn access and keeps failed calls internal', async () => {
+  const f = await inference()
+  f.controls.streamDelay = 150
+  const response = await f.stream(await f.ticket())
+  await response.body?.cancel()
+  await expect.poll(() => f.usage[0]?.status).toBe('cancelled')
+  f.controls.failModel = true
+  expect((await f.stream(await f.ticket())).status).toBe(503)
+  expect(f.usage[1]).toMatchObject({ status: 'failed', source: 'internal' })
+  f.controls.failModel = false
+  const active = await f.stream(await f.ticket())
+  await f.read('/auth/revoke')
+  await expect(active.text()).rejects.toThrow()
+  expect(f.usage[2]?.code).toBe('INTERRUPTED')
 })

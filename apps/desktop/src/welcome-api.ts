@@ -89,7 +89,7 @@ export type EnterpriseView = (
   | { phase: 'offline'; name: string; until: number }
   | { phase: 'locked'; reason: 'clock' | 'expired' | 'unavailable' }
   | { phase: 'error'; reason: 'workspace' | 'clear' | 'incompatible' | 'policy' | 'configuration' | 'browser' | 'listener' | 'timeout' | 'denied' | 'full' | 'invalid' | 'network' | 'storage' | 'unconfirmed' }
-  | { phase: 'signedIn'; name: string; department: string; temporary?: boolean }
+  | { phase: 'signedIn'; name: string; department: string; temporary?: boolean; noModels?: boolean }
 ) & { interruptedAt?: number }
 
 /** Isolated enterprise welcome bridge. */
