@@ -3,6 +3,7 @@ import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { lstat, readFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { policyRecord, type PolicyRecord } from './lify-policy.ts'
 import type { resolveLifyProfile } from './lify-profile.ts'
 
 const record = z.object({
@@ -12,14 +13,26 @@ const record = z.object({
   mock: z.boolean(),
   userId: z.string().min(1),
   refresh: z.string().min(1),
+  policy: policyRecord.optional(),
 })
+
+/** The encrypted session may predate signed offline support. */
+export interface LifyRecovery {
+  userId: string
+  refresh: string
+  policy?: PolicyRecord | undefined
+}
 
 /** Main-process persistence operations. A missing record starts a new authorization. */
 export interface LifyVault {
   /** @returns The active owner's refresh credential or undefined after sign-out. */
-  read(): Promise<{ userId: string; refresh: string } | undefined>
-  /** @param userId - Verified employee. @param refresh - Newly issued opaque refresh credential. */
-  save(userId: string, refresh: string): Promise<void>
+  read(): Promise<LifyRecovery | undefined>
+  /**
+   * @param userId - Verified employee.
+   * @param refresh - Current opaque refresh credential.
+   * @param policy - Verified signed offline data.
+   */
+  save(userId: string, refresh: string, policy?: PolicyRecord): Promise<void>
   /** Remove the only recoverable credential before rotation or sign-out. */
   clear(): Promise<void>
 }
@@ -66,11 +79,12 @@ export function createLifyVault(profile: ReturnType<typeof resolveLifyProfile>, 
       if (saved.issuer !== issuer || saved.environment !== environment || saved.mock !== mock) {
         throw new Error('Lify: session belongs to another deployment')
       }
-      return { userId: saved.userId, refresh: saved.refresh }
+      return { userId: saved.userId, refresh: saved.refresh, policy: saved.policy }
     },
-    async save(userId, refresh) {
-      const data = JSON.stringify({ version: 1, issuer, environment, mock, userId, refresh })
+    async save(userId, refresh, policy) {
+      const data = JSON.stringify({ version: 1, issuer, environment, mock, userId, refresh, policy })
       const encrypted = await bounded((await provider()).encryptStringAsync(data))
+      if (encrypted.length > 65_536) throw new Error('Lify: recovery record too large')
       await writeFileAtomic(file, encrypted, { mode: 0o600, dirMode: 0o700 })
     },
     async clear() {

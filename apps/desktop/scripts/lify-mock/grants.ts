@@ -1,5 +1,5 @@
 /** Each loopback listener owns a separate set of single-use grants and sessions. */
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { config, employees, refusals } from './examples.ts'
 
 type Employee = keyof typeof employees
@@ -58,6 +58,7 @@ function authorize(params: URLSearchParams, decision: URLSearchParams | undefine
 
 const day = 86_400_000
 interface Session {
+  deviceId: string
   employee: Employee
   absolute: number
   rolling: number
@@ -69,6 +70,15 @@ interface Session {
 
 /** Isolated runtime state for one simulated dev issuer. */
 export class MockGrants {
+  private readonly keys = generateKeyPairSync('ed25519')
+  readonly verificationKey = this.keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64')
+  readonly controls = { clientVersion: '', version: 1, offlineHours: 8, unavailable: false, incompatible: false, revoked: false }
+
+  private signed(data: object) {
+    const signature = sign(null, Buffer.from(JSON.stringify(data)), this.keys.privateKey).toString('base64url')
+    return { status: 200, body: { ok: true, data, signature } }
+  }
+
   private readonly grants = new Map<string, Grant>()
   private readonly sessions = new Map<string, Session>()
   private readonly refreshes = new Map<string, Session>()
@@ -88,6 +98,7 @@ export class MockGrants {
 
   private exchange(form: URLSearchParams) {
     if (field(form, 'client_id') !== client) return invalid
+    const deviceId = field(form, 'device_id')
     if (field(form, 'grant_type') === 'refresh_token') {
       const key = digest(field(form, 'refresh_token'))
       const session = this.refreshes.get(key)
@@ -96,9 +107,11 @@ export class MockGrants {
         session.revoked = true
         return invalidGrant
       }
+      if (deviceId !== session.deviceId) return invalidGrant
       return this.issue(session)
     }
     if (field(form, 'grant_type') !== 'authorization_code') return invalid
+    if (!deviceId) return invalid
     const key = digest(field(form, 'code'))
     const grant = this.grants.get(key)
     const verifier = field(form, 'code_verifier')
@@ -107,7 +120,7 @@ export class MockGrants {
     this.grants.delete(key)
     const now = Date.now()
     return this.issue({
-      employee: grant.employee, absolute: now + 90 * day, rolling: now + 30 * day,
+      employee: grant.employee, deviceId, absolute: now + 90 * day, rolling: now + 30 * day,
       revoked: false, refresh: '', access: '', expires: 0,
     })
   }
@@ -117,16 +130,20 @@ export class MockGrants {
    * @param form - Form fields for POST, absent for GET.
    * @param authorization - Incoming bearer header.
    * @param requestId - Public correlation identifier.
+   * @param nonce - Current desktop verification challenge.
    * @returns Browser redirect, confirmation page or API response.
    */
-  respond(url: URL, form: URLSearchParams | undefined, authorization: string | undefined, requestId: string) {
+  respond(url: URL, form: URLSearchParams | undefined, authorization: string | undefined, requestId: string, nonce: string) {
     for (const [key, grant] of this.grants) if (grant.expires <= Date.now()) this.grants.delete(key)
     const path = url.pathname
     if (path === '/api/lify/auth/authorize') return authorize(url.searchParams, form, this.grants)
-    if (path === '/api/lify/auth/token') return form ? this.exchange(form) : invalid
 
     const failure = (status: number, code: string) =>
       ({ status, body: { ok: false, requestId, message: 'Mock request refused', details: { code } } })
+    if (this.controls.unavailable) return failure(503, 'SERVICE_UNAVAILABLE')
+    if (this.controls.incompatible) return failure(426, 'CLIENT_VERSION_UNSUPPORTED')
+    if (path === '/api/lify/auth/availability' && !form) return { status: 200, body: { ok: true } }
+    if (path === '/api/lify/auth/token') return form ? this.exchange(form) : invalid
     const token = authorization?.match(/^Bearer ([\w-]{43})$/i)?.[1]
     const session = token && this.sessions.get(digest(token))
     if (!session) return failure(401, 'SESSION_EXPIRED')
@@ -134,6 +151,7 @@ export class MockGrants {
       session.revoked = true
       return { status: 200, body: { ok: true } }
     }
+    if (this.controls.revoked) session.revoked = true
     if (session.revoked) return failure(401, 'SESSION_REVOKED')
     if (session.rolling <= Date.now()) return failure(401, 'SESSION_EXPIRED')
     if (session.expires <= Date.now()) return failure(401, 'ACCESS_TOKEN_EXPIRED')
@@ -146,11 +164,20 @@ export class MockGrants {
     const success = (data: object) => ({ status: 200, body: { ok: true, data } })
     switch (path) {
       case '/api/lify/auth/me': return success(profile)
-      case '/api/lify/client/config': return success(config)
-      case '/api/lify/auth/session': return success({
-        userId: profile.user.userId, canUseLify: profile.permissions.canUseLify,
-        configVersion: config.version, offlineCredentialRequired: false,
+      case '/api/lify/client/config': return this.signed({
+        ...config, kind: 'config', issuer: url.origin, userId: profile.user.userId, deviceId: session.deviceId,
+        version: this.controls.version, offlineHours: this.controls.offlineHours,
       })
+      case '/api/lify/auth/session': {
+        if (!nonce) return invalid
+        const issuedAt = Date.now()
+        return this.signed({
+          kind: 'offline', issuer: url.origin, environment: 'dev', deviceId: session.deviceId,
+          userId: profile.user.userId, canUseLify: true, configVersion: this.controls.version, nonce,
+          name: profile.user.displayName, department: profile.user.departments.find(d => d.isPrimary)?.name ?? '',
+          issuedAt, expiresAt: Math.min(session.rolling, issuedAt + this.controls.offlineHours * 3_600_000),
+        })
+      }
       default: return failure(404, 'NOT_FOUND')
     }
   }

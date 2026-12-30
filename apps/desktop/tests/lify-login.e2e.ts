@@ -31,7 +31,7 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     ].join('\n'))
     const launch = () => _electron.launch({
       executablePath, args: [home], timeout: 15_000,
-      env: { LIFY_ENV: 'dev', LIFY_MOCK_AUTH: '1', LIFY_MOCK_ORIGIN: portal.origin },
+      env: { LIFY_ENV: 'dev', LIFY_MOCK_AUTH: '1', LIFY_MOCK_ORIGIN: portal.origin, LIFY_MOCK_PUBLIC_KEY: portal.verificationKey },
     })
     let app = await launch()
     onTestFinished(() => app.close())
@@ -81,11 +81,16 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     await browser.close()
     expect(existsSync(recovery)).toBe(language === 'zh-CN')
     await app.close()
+    portal.controls.unavailable = true
     app = await launch()
     const restored = await app.firstWindow({ timeout: 15_000 })
     restored.setDefaultTimeout(5000)
     if (language === 'zh-CN') {
+      await restored.getByText('离线模式').waitFor()
       await restored.getByText(/林示例/).waitFor()
+      portal.controls.unavailable = false
+      await restored.getByRole('button', { name: '重新连接' }).click()
+      await restored.getByText(/研发部/).waitFor()
       await restored.getByRole('button', { name: '退出登录' }).click()
       await restored.getByRole('button', { name: '登录企业账号' }).waitFor()
     } else {

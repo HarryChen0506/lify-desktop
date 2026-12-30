@@ -33,7 +33,9 @@ async function handle(request: IncomingMessage, response: ServerResponse, origin
     form = new URLSearchParams(data)
   } else if (request.method !== 'GET') return response.writeHead(405).end()
 
-  const result = grants.respond(url, form, request.headers.authorization, id)
+  const version = request.headers['x-lify-version']
+  if (typeof version === 'string') grants.controls.clientVersion = version
+  const result = grants.respond(url, form, request.headers.authorization, id, String(request.headers['x-lify-nonce'] ?? ''))
   if ('body' in result) {
     return response.writeHead(result.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(result.body))
   }
@@ -67,7 +69,7 @@ export async function startMockPortal(env: NodeJS.ProcessEnv) {
   }
   const origin = `http://127.0.0.1:${address.port}`
   return {
-    origin,
+    origin, verificationKey: grants.verificationKey, controls: grants.controls,
     async close() {
       const closed = once(server, 'close')
       server.close()
@@ -78,7 +80,7 @@ export async function startMockPortal(env: NodeJS.ProcessEnv) {
 }
 
 /**
- * Publish only the local issuer in a private disposable directory.
+ * Publish the local issuer and verification key in a private disposable directory.
  * @param env - Source development settings.
  * @returns Resolves after an interrupt or termination signal and listener shutdown.
  */
@@ -88,7 +90,7 @@ export async function runMockPortal(env: NodeJS.ProcessEnv) {
   try {
     directory = mkdtempSync(join(tmpdir(), 'lify-mock-'))
     const file = join(directory, 'issuer.json')
-    writeFileSync(file, JSON.stringify({ issuer: portal.origin }), { mode: 0o600 })
+    writeFileSync(file, JSON.stringify({ issuer: portal.origin, verificationKey: portal.verificationKey }), { mode: 0o600 })
     console.log(`Lify Dev mock Portal: ${portal.origin}/api/lify (${file}). Ctrl+C to stop.`)
     await new Promise<void>((resolve) => {
       function stop() {

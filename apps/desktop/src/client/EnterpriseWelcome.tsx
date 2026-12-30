@@ -3,6 +3,10 @@ import { useEffect, useRef, useState } from 'react'
 import type { EnterpriseView, EnterpriseWelcome } from '../welcome-api.ts'
 
 const zh = {
+  offline: '离线模式', locked: '需要联网验证', reconnect: '重新连接', until: '离线授权到期时间',
+  clock: '系统时间异常，请校准后重新连接。', expired: '离线授权已到期，请连接企业网络。',
+  unavailable: '当前没有可用的离线授权，请连接企业网络。', policy: '无法验证企业配置或离线授权，请重新登录。',
+  incompatible: '当前版本不受支持，请联系管理员获取新版本。',
   saving: '正在安全保存登录信息…', renewing: '正在验证会话…', ending: '正在退出…',
   consent: '无法安全保存登录信息', prompt: '仅支持在线使用，关闭应用后需重新登录。',
   temporary: '仅本次在线使用', temporaryTitle: '已临时登录', logout: '退出登录',
@@ -21,6 +25,10 @@ const zh = {
   invalid: '无法验证登录结果，请重新授权。', network: '无法完成验证，请检查企业网络后重新登录。',
 }
 const en: Record<keyof typeof zh, string> = {
+  offline: 'Offline mode', locked: 'Online verification required', reconnect: 'Reconnect', until: 'Offline access ends',
+  clock: 'Check your system clock and reconnect.', expired: 'Offline access has expired. Connect to the company network.',
+  unavailable: 'Offline access is unavailable. Connect to the company network.', policy: 'Cannot verify company settings or offline access. Sign in again.',
+  incompatible: 'This version is unsupported. Contact your administrator for an update.',
   saving: 'Saving sign-in securely…', renewing: 'Checking your session…', ending: 'Signing out…',
   consent: 'Secure storage unavailable', prompt: 'Continue online only until you close the app. You will need to sign in again.',
   temporary: 'Continue online only', temporaryTitle: 'Signed in temporarily', logout: 'Sign out',
@@ -68,7 +76,8 @@ export function EnterprisePage({ api }: { api: EnterpriseWelcome }) {
   if (phase === 'consent') detail = m.prompt
   if (phase === 'idle') detail = m.hint
   if (phase === 'waiting') detail = m.wait
-  if (phase === 'error') detail = m[view.reason]
+  if (phase === 'offline') detail = view.name + ' · ' + m.until + ' ' + new Date(view.until).toLocaleString(api.id)
+  if (phase === 'error' || phase === 'locked') detail = m[view.reason]
   if (phase === 'signedIn') detail = [view.name, view.department].filter(Boolean).join(' · ')
   return <>
     <div className="titlebar">{api.messages.welcomeTitle}{api.mock && ' · ' + m.mock}</div>
@@ -84,6 +93,10 @@ export function EnterprisePage({ api }: { api: EnterpriseWelcome }) {
         </button>}
         {phase === 'waiting' && <button className="primary" onClick={() => { run('reopen') }}>{m.reopen}</button>}
         {busy && <button className="secondary" onClick={() => { run('cancel') }}>{m.cancel}</button>}
+        {(phase === 'offline' || phase === 'locked') && <>
+          <button className="primary" onClick={() => { run('reconnect') }}>{m.reconnect}</button>
+          <button className="secondary" onClick={() => { run('logout') }}>{m.logout}</button>
+        </>}
         {phase === 'consent' && <>
           <button className="primary" onClick={() => { run('temporary') }}>{m.temporary}</button>
           <button className="secondary" onClick={() => { run('logout') }}>{m.cancel}</button>

@@ -85,7 +85,8 @@ export function resolveLifyProfile(packaged: boolean, metadata: unknown, env: No
     DSH_DESKTOP_USER_DATA_DIR: userData,
   }
   const download = manifest?.downloadPath ? new URL(manifest.downloadPath, manifest.portal).href : undefined
-  return { ...selected, ...identity, userData, host, portal, api, manifest, download, mock }
+  const verificationKey = mock ? env.LIFY_MOCK_PUBLIC_KEY : manifest?.verificationKey
+  return { ...selected, ...identity, userData, host, portal, api, manifest, download, mock, verificationKey }
 }
 
 function selectProfile(installed: { environment: LifyEnvironment } | undefined, env: NodeJS.ProcessEnv, home: string) {

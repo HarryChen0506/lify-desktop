@@ -1,6 +1,6 @@
 # Lify 桌面登录与业务接口
 
-第 3.2 步已实现下列[本地模拟样例](#本地模拟样例)。其余接口仍为草案，Portal 尚未提供这些桌面接口。真实接入前应以同一组脱敏请求、响应和失败样例验证两端。配置来源见[环境方案](environments.md)，用户行为见[企业账号方案](enterprise-account.md)。
+截至第 3.5 步已实现下列[本地模拟样例](#本地模拟样例)。其余接口仍为草案，Portal 尚未提供这些桌面接口。真实接入前应以同一组脱敏请求、响应和失败样例验证两端。配置来源见[环境方案](environments.md)，用户行为见[企业账号方案](enterprise-account.md)。
 
 ## 客户端登记
 
@@ -31,6 +31,7 @@
 | 拟议方法与路径 | 最小用途及校验 |
 | --- | --- |
 | `GET /auth/me` | 返回本人资料和最终权限。无效会话与明确拒绝应可区分，不能把空资料当作授权成功。 |
+| `GET /auth/availability` | 刷新前匿名检查服务是否可达，避免断网时消耗刷新凭证。成功返回 `{"ok":true}`。 |
 | `GET /auth/session` | 轻量检查会话、使用权限、配置版本以及离线凭证是否需要更新。检查本身不延长活跃期。 |
 | `GET /client/config` | 返回版本化的[动态配置](environments.md#固定与动态配置)，不返回供应商密钥。 |
 | `GET /auth/devices` | 仅本人设备，含当前设备标记、最近活跃时间、有效状态及上限。 |
@@ -52,11 +53,13 @@
 | `POST /auth/token`，表单见上文 | 成功返回 `{"token_type":"Bearer","access_token":"<access>","expires_in":7200,"refresh_token":"<refresh>"}`。授权码过期、重复或 PKCE 不匹配返回 400 和 `{"error":"invalid_grant"}`。 |
 | `POST /auth/token`，刷新表单 | 使用同一客户端和当前刷新令牌轮换两枚令牌。重放已用刷新令牌会撤销该会话。超期、已撤销或重放返回 `invalid_grant`。 |
 | `GET /auth/me`、`GET /client/config` | 下列业务请求均带 `Authorization: Bearer <access>`。成功时 `data` 分别取样例里的员工和配置。模型列表为空。 |
-| `GET /auth/session` | 林示例的响应为 `{"ok":true,"data":{"userId":"mock-001","canUseLify":true,"configVersion":1,"offlineCredentialRequired":false}}`。 |
+| `GET /auth/session` | 返回签名离线凭证，含 `configVersion`、姓名、主部门、使用权限、挑战值及毫秒时间戳 `issuedAt` 和 `expiresAt`。 |
 | `POST /auth/activity`，空表单 | 验证当前访问令牌，按服务端时间延长滚动期限，最多到首次授权后 90 天。返回 `{"ok":true}`。查询、启动及令牌轮换都不续期。 |
 | `POST /auth/revoke`，空请求体 | 重复撤销返回 `{"ok":true}`。随后查询返回 401 和 `{"ok":false,"message":"Mock request refused","requestId":"<id>","details":{"code":"SESSION_REVOKED"}}`，编号与响应头一致。 |
 
-授权页的选择表单仅供本地模拟。设备满额只演示拒绝，尚未实现设备替换。刷新和活动信号仅通过内存服务验收，配置尚未签名，不能据此开放离线使用。真实设备事务、刷新及签名仍需后续验证。
+桌面换票和刷新表单带 `device_id`。检查请求带 `X-Lify-Version`，会话检查另带随机 `X-Lify-Nonce`，原值须在签名的 `nonce` 中返回。配置与离线凭证分别签名，`data` 包含类型、签发方、环境、员工和设备。模拟端对 `JSON.stringify(data)` 原字段顺序的 UTF-8 字节做 Ed25519 签名，外层 `signature` 使用无填充 Base64URL。每个模拟服务独立生成密钥，私钥仅在内存。配置版本升高时重新获取，拒绝降级和同版本内容变更。
+
+授权页的选择表单仅供本地模拟。设备满额只演示拒绝，尚未实现设备替换。模拟服务可返回 503、401 或 426，分别验证服务不可用、撤权和版本不兼容。真实设备事务、刷新及签名仍需后续验证。
 
 ## 错误与重试
 

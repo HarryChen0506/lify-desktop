@@ -506,6 +506,7 @@ async function main(): Promise<void> {
     let awaitingBrowser = false
     const supported = process.platform === 'darwin' || process.platform === 'win32'
     const account = await installLifyAccount(lify, {
+      clientVersion: desktopClientVersion(),
       vault: createLifyVault(lify, supported ? safeStorage : undefined),
       open(url) {
         awaitingBrowser = true
@@ -526,6 +527,11 @@ async function main(): Promise<void> {
       await account.dispose()
       throw error
     }
+    const resume = () => { void account.recheck() }
+    powerMonitor.on('resume', resume)
+    account.setForeground(welcome.isFocused())
+    welcome.on('focus', () => { account.setForeground(true) })
+    welcome.on('blur', () => { account.setForeground(false) })
     welcome.webContents.on('before-input-event', (_event, input) => {
       if (input.type === 'keyDown' && !input.isAutoRepeat) void account.activity()
     })
@@ -535,6 +541,7 @@ async function main(): Promise<void> {
     focusPrimaryWindow = focus
     app.on('activate', focus)
     welcome.once('closed', () => {
+      powerMonitor.off('resume', resume)
       app.off('activate', focus)
       void account.dispose().then(() => { app.quit() }, () => { app.exit(1) })
     })

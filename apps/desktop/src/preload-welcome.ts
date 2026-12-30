@@ -24,6 +24,11 @@ if (login) {
       return () => { ipcRenderer.removeListener(WELCOME_IPC.enterpriseState, receive) }
     },
   }
+  const reconnect = () => { void enterprise.enterprise('reconnect').catch(() => {
+    // The window can close before the main process responds.
+  }) }
+  window.addEventListener('online', reconnect)
+  window.addEventListener('offline', reconnect)
   contextBridge.exposeInMainWorld('dshWelcome', enterprise)
 } else {
   const api: WelcomeApi = {

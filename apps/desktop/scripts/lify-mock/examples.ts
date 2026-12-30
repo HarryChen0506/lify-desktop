@@ -21,8 +21,9 @@ export const employees = {
   },
 } as const
 
-/** Unsigned development data with no callable model or network provider. */
+/** Development data with no callable model or network provider. */
 export const config = {
+  foregroundMinutes: 5, backgroundMinutes: 15,
   environment: 'dev', version: 1, offlineHours: 8, deviceLimit: 5, models: [], defaultModel: null,
 } as const
 

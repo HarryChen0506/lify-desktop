@@ -1,5 +1,5 @@
 /** Exercise the source simulator through real IPv4 listeners without browser or Portal credentials. */
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { expect, it, onTestFinished, vi } from 'vitest'
@@ -69,12 +69,15 @@ async function fixture() {
   function exchange(code: string, overrides: Record<string, string> = {}) {
     exchanges++
     const body = new URLSearchParams({
-      grant_type: 'authorization_code', client_id: client, redirect_uri: redirect, code_verifier: verifier, code, ...overrides,
+      grant_type: 'authorization_code', device_id: randomUUID(), client_id: client, redirect_uri: redirect,
+      code_verifier: verifier, code, ...overrides,
     })
     return fetch(api + '/auth/token', { method: 'POST', body })
   }
   function read(path: string, token = access) {
-    return fetch(api + path, { method: path === '/auth/revoke' ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + token } })
+    return fetch(api + path, {
+      method: path === '/auth/revoke' ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + token, 'x-lify-nonce': random() },
+    })
   }
   return { url, decide, exchange, cancel, read, exchanges: () => exchanges, access: () => access }
 }

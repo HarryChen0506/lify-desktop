@@ -125,7 +125,10 @@ async function main(): Promise<void> {
       await runPackageScript('build', APP_ROOT)
       const electron: unknown = createRequire(import.meta.url)('electron')
       if (typeof electron !== 'string') throw new Error('Lify: Electron is unavailable')
-      await run(electron, [APP_ROOT], APP_ROOT, { ...env, LIFY_MOCK_ORIGIN: portal?.origin ?? attached })
+      await run(electron, [APP_ROOT], APP_ROOT, {
+        ...env, LIFY_MOCK_ORIGIN: portal?.origin ?? attached,
+        LIFY_MOCK_PUBLIC_KEY: portal?.verificationKey ?? process.env.LIFY_MOCK_PUBLIC_KEY,
+      })
     } finally {
       await portal?.close()
     }

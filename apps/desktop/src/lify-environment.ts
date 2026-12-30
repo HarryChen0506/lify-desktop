@@ -1,4 +1,5 @@
 /** Public deployment data shared by packaging, Electron and the desktop Host. */
+import { lifyVerificationKey } from './lify-policy.ts'
 import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync } from 'node:fs'
 import { isIPv4 } from 'node:net'
@@ -24,6 +25,7 @@ export interface LifyManifest {
   issuer: string
   clientId: string
   audience: string
+  verificationKey?: string
   downloadPath?: string
 }
 
@@ -96,6 +98,11 @@ export function parseLifyManifest(input: unknown, appId: unknown, digest: unknow
     throw new Error('Lify: deployment and application identity do not match')
   }
   const keys = ['environment', 'appId', 'revision', 'portal', 'api', 'issuer', 'clientId', 'audience']
+  if (Object.hasOwn(fields, 'verificationKey')) {
+    if (typeof fields.verificationKey !== 'string') throw new Error('Lify: missing verification key')
+    lifyVerificationKey(fields.verificationKey)
+    keys.push('verificationKey')
+  }
   if (Object.hasOwn(fields, 'downloadPath')) {
     if (env === 'dev' || typeof fields.downloadPath !== 'string' || !/^\/(?:[\w-]+\/)+$/u.test(fields.downloadPath)) {
       throw new Error('Lify: invalid download path')

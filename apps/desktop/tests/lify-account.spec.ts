@@ -4,16 +4,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { startMockPortal } from '../scripts/lify-mock/portal.ts'
+import { verifyLifyPolicy, lifyDevice } from '../src/lify-policy.ts'
 import { installLifyAccount } from '../src/lify-account.ts'
-import { createLifyVault, type LifyVault } from '../src/lify-vault.ts'
+import { createLifyVault, type LifyRecovery, type LifyVault } from '../src/lify-vault.ts'
 import { resolveLifyProfile } from '../src/lify-profile.ts'
 import type { EnterpriseView } from '../src/welcome-api.ts'
 
 function memoryVault(): LifyVault {
-  let saved: { userId: string; refresh: string } | undefined
+  let saved: LifyRecovery | undefined
   return {
-    read: () => Promise.resolve(saved),
-    save(userId, refresh) { saved = { userId, refresh }; return Promise.resolve() },
+    read: () => Promise.resolve(structuredClone(saved)),
+    save(userId, refresh, policy) { saved = structuredClone({ userId, refresh, policy }); return Promise.resolve() },
     clear() { saved = undefined; return Promise.resolve() },
   }
 }
@@ -23,13 +24,14 @@ async function fixture(vault = memoryVault()) {
   onTestFinished(() => { rmSync(home, { force: true, recursive: true }) })
   const portal = await startMockPortal({ LIFY_MOCK_AUTH: '1' })
   onTestFinished(() => portal.close())
-  const env = { LIFY_ENV: 'dev', LIFY_MOCK_AUTH: '1', LIFY_MOCK_ORIGIN: portal.origin, LIFY_CONFIG: '/unused' }
+  const env = { LIFY_ENV: 'dev', LIFY_MOCK_AUTH: '1', LIFY_MOCK_ORIGIN: portal.origin, LIFY_MOCK_PUBLIC_KEY: portal.verificationKey,
+    LIFY_CONFIG: '/unused' }
   const profile = resolveLifyProfile(false, {}, env, home)
   expect(profile.root).toBe(join(home, '.lify-mock'))
   const history: EnterpriseView[] = []
   const opened: string[] = []
   const account = await installLifyAccount(profile, {
-    vault,
+    clientVersion: '1.2.3', vault,
     async open(url) { opened.push(url) },
     changed(view) { history.push(view) },
   })
@@ -59,7 +61,7 @@ async function fixture(vault = memoryVault()) {
     onTestFinished(async () => { await next.dispose() })
     return next
   }
-  return { ...account, history, opened, begin, decide, home, env, profile, vault, login, restart }
+  return { ...account, controls: portal.controls, history, opened, begin, decide, home, env, profile, vault, login, restart }
 }
 
 it('reuses one browser attempt and verifies two employees without exposing credentials', async () => {
@@ -200,7 +202,7 @@ it.each([
   ['/auth/token', 400, 'invalid'],
   ['/auth/token', 503, 'network'],
   ['/auth/me', 403, 'denied'],
-  ['/client/config', 200, 'invalid'],
+  ['/client/config', 200, 'policy'],
 ] as const)('does not accept a rejected or cross-environment response from %s (%i)', async (path, status, reason) => {
   const f = await fixture()
   const callback = await f.decide(await f.begin(), 'manager')
@@ -441,4 +443,151 @@ it('discards the pending identity when temporary access is declined', async () =
   expect(await f.enterprise('logout')).toEqual({ phase: 'idle' })
   expect(await f.enterprise('temporary')).toEqual({ phase: 'idle' })
   expect(await f.vault.read()).toBeUndefined()
+})
+
+it('restores only local permissions until the original eight-hour deadline', async () => {
+  const at = clock()
+  const f = await fixture()
+  await f.login()
+  const first = await f.vault.read()
+  expect(f.canUse('model')).toBe(true)
+  f.controls.unavailable = true
+  at(3 / 24)
+  const next = await f.restart()
+  expect(await next.enterprise('read')).toMatchObject({ phase: 'offline', until: first?.policy?.lease.data.expiresAt })
+  expect((await f.vault.read())?.refresh === first?.refresh).toBe(true)
+  for (const op of ['history', 'draft', 'settings'] as const) expect(next.canUse(op)).toBe(true)
+  for (const op of ['model', 'agent', 'tool', 'mcp', 'extension', 'switch'] as const) expect(next.canUse(op)).toBe(false)
+  expect(await next.enterprise('switch')).toMatchObject({ phase: 'offline' })
+  at(8 / 24)
+  expect(next.canUse('history')).toBe(false)
+  expect(await next.enterprise('read')).toEqual({ phase: 'locked', reason: 'expired' })
+  f.controls.unavailable = false
+  expect(await next.enterprise('reconnect')).toMatchObject({ phase: 'signedIn' })
+})
+
+it('locks a clock rollback across offline restarts and clears local recovery on logout', async () => {
+  const at = clock()
+  const f = await fixture()
+  await f.login()
+  f.controls.unavailable = true
+  at(1 / 24)
+  await f.recheck()
+  expect(f.canUse('draft')).toBe(true)
+  at(1 / 48)
+  const next = await f.restart()
+  expect(await next.enterprise('read')).toEqual({ phase: 'locked', reason: 'clock' })
+  expect(next.canUse('settings')).toBe(false)
+  await next.enterprise('logout')
+  expect(await f.vault.read()).toBeUndefined()
+})
+
+it.each(['revoked', 'incompatible'] as const)('blocks offline reuse when the returning service reports %s', async (flag) => {
+  const f = await fixture()
+  await f.login()
+  f.controls.unavailable = true
+  await f.recheck()
+  expect(f.canUse('history')).toBe(true)
+  f.controls.unavailable = false
+  f.controls[flag] = true
+  expect(await f.enterprise('reconnect')).toEqual({ phase: 'error', reason: flag === 'revoked' ? 'denied' : flag })
+  expect(await f.vault.read()).toBeUndefined()
+  expect(f.canUse('history')).toBe(false)
+})
+
+it('applies a newer signed configuration and rejects downgrades', async () => {
+  const f = await fixture()
+  await f.login()
+  expect(f.controls.clientVersion).toBe('1.2.3')
+  f.controls.version++
+  f.controls.offlineHours = 0
+  await f.recheck()
+  expect((await f.vault.read())?.policy?.config.data.version).toBe(2)
+  f.controls.unavailable = true
+  await f.recheck()
+  expect(await f.enterprise('read')).toEqual({ phase: 'locked', reason: 'unavailable' })
+  f.controls.unavailable = false
+  f.controls.version--
+  expect(await f.enterprise('reconnect')).toEqual({ phase: 'error', reason: 'policy' })
+})
+
+it.each(['config', 'lease'] as const)('rejects a modified %s before offline recovery', async (part) => {
+  const f = await fixture()
+  await f.login()
+  const saved = (await f.vault.read())!
+  saved.policy![part].signature = 'A'.repeat(86)
+  await f.vault.save(saved.userId, saved.refresh, saved.policy)
+  f.controls.unavailable = true
+  expect(await (await f.restart()).enterprise('read')).toEqual({ phase: 'error', reason: 'policy' })
+  expect(await f.vault.read()).toBeUndefined()
+})
+
+it('never grants offline privileges to a temporary login', async () => {
+  const f = await fixture()
+  vi.spyOn(f.vault, 'save').mockRejectedValue(new Error('Unavailable'))
+  await f.login()
+  await f.enterprise('temporary')
+  f.controls.unavailable = true
+  await f.recheck()
+  expect(await f.enterprise('read')).toEqual({ phase: 'locked', reason: 'unavailable' })
+  expect(f.canUse('history')).toBe(false)
+})
+
+it('binds valid signatures to the issuer, environment, device, employee and challenge', async () => {
+  const f = await fixture()
+  await f.login()
+  const record = (await f.vault.read())!.policy!
+  const owner = {
+    key: f.env.LIFY_MOCK_PUBLIC_KEY, issuer: f.env.LIFY_MOCK_ORIGIN,
+    environment: 'dev', deviceId: lifyDevice(f.profile.userData), userId: 'mock-001',
+  }
+  expect(verifyLifyPolicy(record, owner).grant.name).toBe('林示例')
+  for (const field of ['issuer', 'environment', 'deviceId', 'userId']) {
+    expect(() => verifyLifyPolicy(record, { ...owner, [field]: 'other' })).toThrow()
+  }
+  expect(() => verifyLifyPolicy(record, owner, 'new-challenge')).toThrow()
+})
+
+it('locks the older cached policy when the new configuration cannot be downloaded', async () => {
+  const f = await fixture()
+  await f.login()
+  f.controls.version++
+  const request = globalThis.fetch
+  const spy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    if (typeof input === 'string' && input.endsWith('/client/config')) return Promise.resolve(new Response(null, { status: 503 }))
+    return request(input, init)
+  })
+  onTestFinished(() => { spy.mockRestore() })
+  await f.recheck()
+  expect(await f.enterprise('read')).toEqual({ phase: 'locked', reason: 'unavailable' })
+  f.controls.unavailable = true
+  expect(await (await f.restart()).enterprise('read')).toMatchObject({ phase: 'locked' })
+})
+
+it.each([[true, 5], [false, 15]] as const)('checks focused=%s after %i minutes without activity', async (focused, minutes) => {
+  const f = await fixture()
+  await f.login()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => { vi.useRealTimers() })
+  f.controls.revoked = true
+  f.setForeground(focused)
+  await vi.advanceTimersByTimeAsync(minutes * 60_000 - 1000)
+  expect(f.history.at(-1)?.phase).toBe('signedIn')
+  await vi.advanceTimersByTimeAsync(1000)
+  vi.useRealTimers()
+  await vi.waitFor(() => { expect(f.history.at(-1)).toEqual({ phase: 'error', reason: 'denied' }) })
+})
+
+it('keeps an expired grant locked after closing and setting the clock back', async () => {
+  const at = clock()
+  const f = await fixture()
+  await f.login()
+  f.controls.unavailable = true
+  await f.recheck()
+  at(8 / 24)
+  expect(f.canUse('draft')).toBe(false)
+  at(4 / 24)
+  const next = await f.restart()
+  expect(await next.enterprise('read')).toEqual({ phase: 'locked', reason: 'clock' })
+  expect(next.canUse('history')).toBe(false)
 })
