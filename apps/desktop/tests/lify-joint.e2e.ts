@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'n
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { _electron, chromium } from 'playwright'
+import { _electron, chromium, type Browser, type Page } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { z } from 'zod'
 import { developmentRuntimeDirectory } from '../scripts/desktop-build-paths.mjs'
@@ -276,11 +276,38 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
     expect(result.entries).toHaveLength(receipts.size)
     expect(result.entries.find(entry => entry.id === id)).toMatchObject({
       attachments: files, requestId: files.length === 2 ? problem : null, status: 'pending', revision: 1,
-      environment: 'dev', platform: process.platform, arch: process.arch, version: JSON.parse(report).version,
+      environment: 'dev', platform: process.platform, arch: process.arch, version: z.object({ version: z.string() }).parse(JSON.parse(report)).version,
     })
     await back.click()
   }
+  const combined = (await feedback()).entries.find(entry => entry.requestId === problem)!
+  await menu('Feedback')
+  await details.fill('Synthetic feedback uncertain')
+  await picker.setInputFiles({ ...image, buffer: Buffer.from('invalid') })
+  await submit.click()
+  await page.getByText(/Check the request ID/).waitFor()
+  expect(await details.inputValue()).toBe('Synthetic feedback uncertain')
+  expect((await feedback()).posts).toBe(4)
+  await remove.click()
+  await picker.setInputFiles(image)
+  for (const [index, fault] of ['rejectFeedback', 'failFeedback', 'loseReceipt'].entries()) {
+    expect(await request(fault)).toBe(true)
+    await submit.click()
+    await page.getByText(fault === 'rejectFeedback' ? /Submission rejected/ : /Delivery uncertain/).waitFor()
+    await expect.poll(() => submit.isEnabled()).toBe(true)
+    expect(await details.inputValue()).toBe('Synthetic feedback uncertain')
+    expect(await remove.isVisible()).toBe(true)
+    const result = await feedback()
+    expect(result.posts).toBe(5 + index)
+    expect(result.entries).toHaveLength(fault === 'loseReceipt' ? 5 : 4)
+  }
+  await back.click()
+  const uncertain = (await feedback()).entries.find(entry => !receipts.has(entry.id))!
+  expect(uncertain.attachments).toEqual(['screenshot'])
+  await reviewFeedback(chrome, browser, origin, password, combined.id, problem, uncertain.id, request)
+  expect((await feedback()).entries.find(entry => entry.id === combined.id)).toMatchObject({ status: 'closed', revision: 6 })
   expect(await state()).toEqual(baseline)
+  await workspace.bringToFront()
   await menu('Settings')
   await workspace.getByText('joint0@example.invalid').waitFor()
   expect(await workspace.getByText(/Lify administration|Top up|Account balance/).count()).toBe(0)
@@ -335,6 +362,11 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
   await request('offline')
   await page.evaluate(() => window.dispatchEvent(new Event('offline')))
   await page.getByText('Offline mode').waitFor()
+  await page.getByRole('button', { name: /About Lify/ }).click()
+  await back.waitFor()
+  expect(await page.getByRole('button', { name: 'Feedback' }).count()).toBe(0)
+  await back.click()
+  expect((await feedback()).posts).toBe(7)
   await expect.poll(() => app.windows().length).toBe(2)
   const reader = app.windows().find(w => w !== page)!
   await reader.getByRole('textbox', { name: 'Local draft' }).fill('Offline sample')
@@ -365,3 +397,84 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
   await restored.getByText('This account lacks access. Contact your administrator.').waitFor()
   expect(returned.isClosed()).toBe(true)
 })
+
+async function reviewFeedback(chrome: Browser, employee: Page, origin: string, password: string, id: string,
+  problem: string, uncertain: string, request: (action: string) => Promise<unknown>) {
+  const list = origin + '/api/lify/admin/feedback'
+  const detail = list + '/' + id
+  async function session(account: string) {
+    const tab = await chrome.newPage({ serviceWorkers: 'block' })
+    tab.setDefaultTimeout(10_000)
+    await tab.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
+    const response = await tab.request.post(origin + '/api/auth/login', {
+      data: { loginMethod: 'employeeNo', account, password }, maxRedirects: 0,
+    })
+    expect(response.status()).toBe(200)
+    return tab
+  }
+  async function denied(tab: Page) {
+    for (const url of [list, detail, detail + '/diagnostics', detail + '/screenshot']) {
+      expect((await tab.request.get(url)).status()).toBe(403)
+    }
+    expect((await tab.request.post(detail + '/actions', {
+      headers: { Origin: origin }, data: { status: 'processing', revision: 1 },
+    })).status()).toBe(403)
+  }
+  await denied(employee)
+  const other = await session('joint1')
+  await denied(other)
+  await other.close()
+  const manager = await session('joint3')
+  const platform = await session('joint4')
+  const lookup = await platform.request.get(list + '?reference=' + uncertain)
+  expect(await lookup.json()).toMatchObject({ data: { total: 1, items: [{ id: uncertain, excerpt: 'Synthetic feedback uncertain' }] } })
+  await manager.goto(origin + '/lify-admin')
+  await manager.getByRole('button', { name: 'English' }).click()
+  await manager.getByRole('tab', { name: 'Feedback' }).click()
+  await manager.getByPlaceholder('Feedback or request ID').fill(problem)
+  await manager.getByRole('button', { name: 'Filter' }).click()
+  const buttons = manager.getByRole('button', { name: 'Details' })
+  await expect.poll(() => buttons.count()).toBe(1)
+  await manager.getByText(id, { exact: true }).first().waitFor()
+  await buttons.click()
+  const drawer = manager.getByRole('dialog')
+  await drawer.getByText('Synthetic feedback diagnostics screenshot').waitFor()
+  await drawer.getByText('joint0@example.invalid').waitFor()
+  expect(await request('feedbackAudit')).toEqual([])
+  for (const kind of ['Screenshot', 'Diagnostics']) {
+    const loaded = manager.waitForResponse(detail + '/' + kind.toLowerCase())
+    await drawer.getByRole('button', { name: kind }).click()
+    const response = await loaded
+    expect(response.status()).toBe(200)
+    expect(response.headers()['cache-control']).toContain('no-store')
+    if (kind === 'Screenshot') {
+      const image = drawer.getByRole('img', { name: kind })
+      await expect.poll(() => image.evaluate(node => node instanceof HTMLImageElement && node.naturalWidth > 0)).toBe(true)
+    } else {
+      await drawer.getByText('Loopback').waitFor()
+      expect(JSON.stringify(await response.json())).not.toMatch(/127\.0\.0\.1|joint0|Synthetic feedback|Joint reply|Bearer|\/Users\//)
+    }
+  }
+  await drawer.getByPlaceholder(/Internal note/).fill('Internal update')
+  await drawer.getByRole('button', { name: 'Save update' }).click()
+  await drawer.getByText('Internal update', { exact: true }).waitFor()
+  const update = (revision: number, status: string) => platform.request.post(detail + '/actions', {
+    headers: { Origin: origin }, data: { revision, status },
+  })
+  expect((await update(1, 'processing')).status()).toBe(409)
+  const statuses = ['processing', 'resolved', 'processing', 'closed']
+  for (const [index, status] of statuses.entries()) {
+    expect((await update(index + 2, status)).status()).toBe(200)
+  }
+  const history = await platform.request.get(detail)
+  expect(await history.json()).toMatchObject({ data: { status: 'closed', revision: 6,
+    actions: ['pending', ...statuses].reverse().map(status => ({ status })) } })
+  expect(await request('removeManager')).toBe(true)
+  await denied(manager)
+  const logs = z.array(z.object({ targetId: z.literal(id), action: z.string() })).parse(await request('feedbackAudit'))
+  expect(logs.map(log => log.action).sort()).toEqual([
+    ...Array<string>(5).fill('feedback.action'), 'feedback.viewAttachment', 'feedback.viewAttachment',
+  ])
+  await manager.close()
+  await platform.close()
+}
