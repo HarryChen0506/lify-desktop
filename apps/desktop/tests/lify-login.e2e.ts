@@ -143,6 +143,8 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
         await workspace.getByText(current, { exact: true }).first().click({ timeout: 4000 })
         await workspace.getByText('Model', { exact: true }).click({ timeout: 4000 })
         await workspace.getByText(next, { exact: true }).first().click({ timeout: 4000 })
+        await workspace.getByText('Model', { exact: true }).waitFor({ state: 'hidden', timeout: 4000 })
+        await workspace.getByText(next, { exact: true }).first().waitFor({ timeout: 4000 })
       }
       const internal = 'Lify Local · Internal'
       const external = 'Lify Cloud · External'
@@ -171,6 +173,7 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
       await editor.fill('Back to internal')
       await editor.press('Enter')
       await expect.poll(() => portal.usage[4]?.status).toBe('success')
+      expect(portal.usage[4]?.source).toBe('internal')
       await choose(internal, external)
       await editor.fill('Ask again')
       await editor.press('Enter')
