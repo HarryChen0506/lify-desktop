@@ -1,0 +1,97 @@
+{
+  "engineer": {
+    "employee": {
+      "userId": "mock-001",
+      "name": "林示例",
+      "department": "研发部",
+      "departments": [
+        {
+          "path": "技术中心 / 研发部",
+          "isPrimary": true
+        },
+        {
+          "path": "项目组",
+          "isPrimary": false
+        }
+      ],
+      "manager": false
+    },
+    "devices": {
+      "limit": 5,
+      "active": 3,
+      "current": 1
+    },
+    "config": {
+      "environment": "dev",
+      "version": 1,
+      "offlineHours": 8,
+      "foregroundMinutes": 5,
+      "backgroundMinutes": 15,
+      "models": [
+        {
+          "id": "lify-internal",
+          "name": "Lify Local",
+          "source": "internal",
+          "contextWindow": 128000
+        },
+        {
+          "id": "lify-external",
+          "name": "Lify Cloud",
+          "source": "external",
+          "contextWindow": 128000
+        }
+      ],
+      "defaultModel": "lify-internal"
+    }
+  },
+  "manager": {
+    "employee": {
+      "userId": "mock-002",
+      "name": "陈示例",
+      "department": "项目组",
+      "departments": [
+        {
+          "path": "项目组",
+          "isPrimary": true
+        }
+      ],
+      "manager": true
+    },
+    "devices": {
+      "limit": 5,
+      "active": 3,
+      "current": 1
+    },
+    "config": {
+      "environment": "dev",
+      "version": 1,
+      "offlineHours": 8,
+      "foregroundMinutes": 5,
+      "backgroundMinutes": 15,
+      "models": [
+        {
+          "id": "lify-internal",
+          "name": "Lify Local",
+          "source": "internal",
+          "contextWindow": 128000
+        }
+      ],
+      "defaultModel": "lify-internal"
+    }
+  },
+  "diagnostics": {
+    "portal": "ok",
+    "authorization": "ok",
+    "gateway": "ok",
+    "models": "ok",
+    "search": "missing",
+    "directory": "ok",
+    "storage": "ok",
+    "loopback": "ok"
+  },
+  "feedback": {
+    "category": "feature",
+    "body": "Example feedback",
+    "environment": "dev"
+  }
+}

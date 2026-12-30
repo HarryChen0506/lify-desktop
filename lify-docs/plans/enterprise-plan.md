@@ -1,6 +1,6 @@
 # Lify 企业版分期开发计划
 
-**第 4.5 步已在 macOS 验证模拟反馈与手动诊断，下一项是 4.6 Lify 模拟验收。** [本地模拟登录](../engineering/development.md#企业登录开发准备)支持员工工作区、多窗口、离线阅读及退出时选择清除本机数据。完成桌面端模拟验收后再单独开发 Portal，最后真实联调。参见[44 项决策与任务映射](enterprise-decisions.md)、[交接及本机证据](enterprise-handoff.md)。
+**第 4.6 步 [Lify 模拟验收](enterprise-acceptance.md)已在 macOS 完成。下一项是另行安排的 Portal 第 5.1 步。** [本地模拟登录](../engineering/development.md#企业登录开发准备)支持员工工作区、多窗口、离线阅读及退出时选择清除本机数据。完成桌面端模拟验收后再单独开发 Portal，最后真实联调。参见[44 项决策与任务映射](enterprise-decisions.md)、[交接及本机证据](enterprise-handoff.md)。
 
 ## 当前进度与下一步
 

@@ -297,3 +297,41 @@ it('releases cancelled streams, interrupts withdrawn access and keeps failed cal
   await expect(active.text()).rejects.toThrow()
   expect(f.usage[2]?.code).toBe('INTERRUPTED')
 })
+
+it('admits one concurrent code exchange and shares only public refusal fields for integration', async () => {
+  const f = await fixture()
+  const code = (await f.decide('manager')).searchParams.get('code')!
+  const responses = await Promise.all([f.exchange(code), f.exchange(code)])
+  expect(responses.map(r => r.status).sort()).toEqual([200, 400])
+  const token = await readAccess(responses.find(r => r.ok))
+  const duplicate = responses.find(r => !r.ok)!
+  const oauth = z.strictObject({ error: z.literal('invalid_grant') }).parse(await duplicate.json())
+  const denied = await fetch(f.api + '/auth/model-grant', {
+    method: 'POST', body: new URLSearchParams({ model: 'lify-external' }), headers: { authorization: 'Bearer ' + token },
+  })
+  const revoke = await f.read('/auth/revoke', token)
+  expect(await revoke.json()).toEqual({ ok: true })
+  const revoked = await f.read('/auth/me', token)
+  const business = async (response: Response) => {
+    const { details } = z.object({
+      ok: z.literal(false), requestId: z.literal(response.headers.get('x-request-id')),
+      details: z.strictObject({ code: z.enum(['MODEL_FORBIDDEN', 'SESSION_REVOKED']) }),
+    }).parse(await response.json())
+    return { status: response.status, details }
+  }
+  const cases = [
+    { method: 'POST', path: '/auth/token', status: duplicate.status, ...oauth },
+    { method: 'POST', path: '/auth/model-grant', form: { model: 'lify-external' }, ...await business(denied) },
+    { method: 'GET', path: '/auth/me', ...await business(revoked) },
+  ]
+  await expect(JSON.stringify(cases, null, 2) + '\n').toMatchFileSnapshot('./expected/lify-refusals.json')
+})
+
+it('limits concurrent streams to one per grant even when two requests race', async () => {
+  const f = await inference()
+  const grant = await f.ticket()
+  const calls = await Promise.all([f.stream(grant), f.stream(grant)])
+  expect(calls.map(r => r.status).sort()).toEqual([200, 403])
+  expect(await calls.find(r => r.ok)!.text()).toContain('data: [DONE]')
+  expect(f.usage).toHaveLength(1)
+})

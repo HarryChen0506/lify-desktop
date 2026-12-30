@@ -1,0 +1,27 @@
+[
+  {
+    "method": "POST",
+    "path": "/auth/token",
+    "status": 400,
+    "error": "invalid_grant"
+  },
+  {
+    "method": "POST",
+    "path": "/auth/model-grant",
+    "form": {
+      "model": "lify-external"
+    },
+    "status": 403,
+    "details": {
+      "code": "MODEL_FORBIDDEN"
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/auth/me",
+    "status": 401,
+    "details": {
+      "code": "SESSION_REVOKED"
+    }
+  }
+]

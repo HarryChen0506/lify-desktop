@@ -1,6 +1,6 @@
 # Lify 企业账号与管理后台技术方案
 
-第 4.1 步已在 macOS 验证[本地模拟登录及会话恢复](../engineering/development.md#企业登录开发准备)。欢迎页支持离线恢复、到期锁定和重连校验。登录后按员工启动工作区，切换前关闭原窗口并停止 Host。账号和设备界面、运行中任务确认、Windows 验收和真实 Portal 仍待完成。Portal 负责身份、权限、设备和会话。参见[接口草案](enterprise-api.md)、[环境及传输限制](environments.md)和[实施计划](../plans/enterprise-plan.md)。
+第 4.6 步已在 macOS 验证[本地模拟登录及会话恢复](../engineering/development.md#企业登录开发准备)。欢迎页支持离线恢复、到期锁定和重连校验。登录后按员工启动工作区，切换前关闭原窗口并停止 Host。账号和设备界面及任务中断确认见[模拟验收](../plans/enterprise-acceptance.md)。Windows 验收和真实 Portal 联调仍待完成。Portal 负责身份、权限、设备和会话。参见[接口草案](enterprise-api.md)、[环境及传输限制](environments.md)和[实施计划](../plans/enterprise-plan.md)。
 
 ## 登录与会话
 

@@ -709,3 +709,42 @@ it('rejects invalid submissions and refuses to replay an uncertain upload', asyn
   f.controls.unavailable = false
   expect(f.feedback).toHaveLength(0)
 })
+
+it('shares only synthetic employee, policy, model, device and support fields in the Portal handoff', async () => {
+  const f = await fixture()
+  const signal = new AbortController().signal
+  async function sample() {
+    const owner = f.workspaceOwner()
+    const policy = f.modelPolicy()
+    if (!owner || !policy) throw new Error('Missing simulated employee')
+    const result = await f.employee('details', signal, owner)
+    if (!('details' in result) || !result.details) throw new Error('Missing simulated devices')
+    const { name, department, manager, departments, devices, limit } = result.details
+    const { environment, version, offlineHours, foregroundMinutes, backgroundMinutes, models, defaultModel } = policy
+    return {
+      employee: { userId: owner, name, department, departments, manager },
+      devices: { limit, active: devices.length, current: devices.filter(d => d.current).length },
+      config: { environment, version, offlineHours, foregroundMinutes, backgroundMinutes, models, defaultModel },
+    }
+  }
+  await f.login()
+  const engineer = await sample()
+  const epoch = f.support.epoch()
+  const check = await f.support.run({ epoch, action: 'check' }, localActions)
+  if (!('report' in check)) throw new Error('Missing simulated diagnostics')
+  const action = { category: 'feature', body: 'Example feedback', attach: false }
+  expect(await f.support.run({ epoch, action }, localActions)).toHaveProperty('receipt')
+  const submission = f.feedback[0]?.submission
+  expect(submission).toBeDefined()
+  await f.enterprise('logout')
+  await fetch(await f.decide(await f.begin(), 'manager'))
+  await vi.waitFor(() => { expect(f.workspaceOwner()).toBe('mock-002') })
+  const manager = await sample()
+  const denied = await f.issueModel(manager.employee.userId, manager.config.version, 'lify-external', signal)
+  expect(denied).toBeUndefined()
+  const handoff = {
+    engineer, manager, diagnostics: check.report.checks,
+    feedback: { category: submission?.category, body: submission?.body, environment: submission?.client.environment },
+  }
+  await expect(JSON.stringify(handoff, null, 2) + '\n').toMatchFileSnapshot('./expected/lify-enterprise.json')
+})

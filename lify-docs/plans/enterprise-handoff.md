@@ -1,6 +1,6 @@
 # Lify 企业版开发交接 · 2026-12-30
 
-分支 `feature/enterprise-login`。已完成[环境隔离及桌面热更新](../engineering/development.md#构建与启动)。第 4.4 步模型与联网能力已提交。第 4.5 步已在 macOS 验证模拟反馈和手动诊断，真实 Portal 尚未接入。Windows 只做了此前的本地预检。
+分支 `feature/enterprise-login`。已完成[环境隔离及桌面热更新](../engineering/development.md#构建与启动)。第 4.5 步反馈与诊断已提交。第 4.6 步已完成 [macOS 模拟验收](enterprise-acceptance.md)，真实 Portal 尚未接入。Windows 只做了此前的本地预检。
 
 ## 新会话从这里开始
 
@@ -29,8 +29,8 @@
 
 ## 接下来
 
-1. 从[第 4.6 步](enterprise-plan.md#桌面客户端与模拟服务)开始。汇总各阶段行为测试、无密钥快照、桌面端到端与打包隔离结果。对照[模拟样例和待核对清单](../design/enterprise-api.md#联调前待核对)记录真实服务差距和待验证项。Windows 继续暂缓。
-2. 完成 Lify 模拟验收后，另行安排 Portal。当前不修改 `agent-portal` 或 `agent-works`，不复用旧 Web 子系统。真实账号、模型联调与试点在两端完成且[传输保护](../design/environments.md#ip-直连与登录保护)通过后进行。普通 HTTP 仅用于受控测试身份和虚构数据。
+1. 查看[模拟验收及脱敏样例](enterprise-acceptance.md)和[联调前待核对清单](../design/enterprise-api.md#联调前待核对)。下一项为单独安排的第 5.1 步桌面认证与设备，真实持久化及并发事务仍待验收。
+2. 当前不修改 `agent-portal` 或 `agent-works`，不复用旧 Web 子系统。真实账号、模型联调与试点在两端完成且[传输保护](../design/environments.md#ip-直连与登录保护)通过后进行。普通 HTTP 仅用于受控测试身份和虚构数据。
 3. Windows 仍暂缓，不启动虚拟机。获准使用 Windows 主机后，先读[Windows 打包与签名说明](../../apps/desktop/windows-signing/README.md)，核对工具链及测试清单。x64 依次运行 `pnpm --dir apps/desktop run check:package win-x64 --unsigned` 和 `pnpm --dir apps/desktop run package:win:x64:unsigned`，ARM64 使用对应架构。复验并装、快捷方式、卸载注册、会话隔离、升级和回退，正式签名包另验。
 
 代码入口在 `apps/desktop/`。环境校验和目录选择见 `src/lify-environment.ts`、`src/lify-profile.ts`，主进程与 Host 配置见 `src/main.ts`，打包和归档检查见 `scripts/package-target.ts`、`scripts/electron-builder-config.mjs`、`scripts/verify-lify-package.ts`。快速回归可执行 `pnpm exec vitest run apps/desktop/tests/lify-environment.spec.ts apps/desktop/tests/lify-development.spec.ts`。

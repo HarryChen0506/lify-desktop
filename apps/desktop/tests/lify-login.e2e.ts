@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
+import { localHistory } from '../src/lify-history.ts'
 import { conversation } from './lify-history-fixture.ts'
 import { developmentRuntimeDirectory } from '../scripts/desktop-build-paths.mjs'
 import { startMockPortal } from '../scripts/lify-mock/portal.ts'
@@ -124,9 +125,28 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
       await workspace.getByText('Lify Dev · lify-internal').first().waitFor({ timeout: 5000 })
       expect(portal.tools()).toEqual({ search: false, fetch: true, read: true })
       expect(portal.usage).toHaveLength(1)
-      await workspace.getByText('Lify Local · Internal').first().click({ timeout: 4000 })
-      await workspace.getByText('Model', { exact: true }).click({ timeout: 4000 })
-      await workspace.getByText('Lify Cloud · External').first().click({ timeout: 4000 })
+      const data = join(home, '.lify-mock', 'workspaces')
+      const [employee] = readdirSync(data)
+      const history = () => localHistory(join(data, employee!, 'harness-home'), new AbortController().signal)
+      await expect.poll(history).toEqual(['Hello\n\nLify Dev · lify-internal'])
+      const delay = portal.controls.streamDelay
+      portal.controls.streamDelay = 30_000
+      await editor.fill('Stop this request')
+      await editor.press('Enter')
+      await expect.poll(() => portal.activeStreams()).toBe(1)
+      await workspace.getByRole('button', { name: 'Stop generating' }).click({ timeout: 4000 })
+      await expect.poll(() => portal.usage[1]?.status).toBe('cancelled')
+      expect(portal.activeStreams()).toBe(0)
+      portal.controls.streamDelay = delay
+      async function choose(current: string, next: string) {
+        await workspace.getByRole('button', { name: 'Stop generating' }).waitFor({ state: 'hidden', timeout: 4000 })
+        await workspace.getByText(current, { exact: true }).first().click({ timeout: 4000 })
+        await workspace.getByText('Model', { exact: true }).click({ timeout: 4000 })
+        await workspace.getByText(next, { exact: true }).first().click({ timeout: 4000 })
+      }
+      const internal = 'Lify Local · Internal'
+      const external = 'Lify Cloud · External'
+      await choose(internal, external)
       const warning = await app.evaluateHandle(({ dialog }) => {
         const prompts: string[] = []
         dialog.showMessageBox = async (_parent: Electron.BaseWindow | Electron.MessageBoxOptions, options?: Electron.MessageBoxOptions) => {
@@ -147,6 +167,17 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
       await editor.press('Enter')
       await expect.poll(() => portal.usage.filter(row => row.source === 'external').length).toBe(2)
       expect(await warning.jsonValue()).toHaveLength(2)
+      await choose(external, internal)
+      await editor.fill('Back to internal')
+      await editor.press('Enter')
+      await expect.poll(() => portal.usage[4]?.status).toBe('success')
+      await choose(internal, external)
+      await editor.fill('Ask again')
+      await editor.press('Enter')
+      await expect.poll(async () => (await warning.jsonValue()).length).toBe(3)
+      await expect.poll(() => portal.usage[5]?.status).toBe('success')
+      const calls = portal.usage.map(({ model, source, status, code }) => ({ model, source, status, code }))
+      await expect(JSON.stringify(calls, null, 2) + '\n').toMatchFileSnapshot('./expected/lify-model-calls.json')
     }
     await workspace.getByRole('button', { name: en ? 'Account menu' : '账号菜单' }).press('Enter')
     await workspace.getByRole('menuitem', { name: en ? 'Feedback' : '意见反馈' }).press('Enter')
@@ -197,6 +228,7 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     await settings(workspace)
     await workspace.getByText('lin@example.invalid').waitFor({ timeout: 5000 })
     await workspace.getByText('技术中心 / 研发部').waitFor()
+    expect(await workspace.getByText(/充值|剩余额度|余额|Top up|Account balance/i).count()).toBe(0)
     expect(await workspace.getByText(en ? 'Lify administration' : 'Lify 管理后台').count()).toBe(0)
     await workspace.getByText('Office Mac', { exact: false }).first().waitFor({ timeout: 4000 })
     const revoke = workspace.getByRole('button', { name: en ? 'Sign out device' : '退出设备' }).first()
@@ -238,6 +270,9 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
       await editor.press('Enter')
       await second.getByText('Lify Dev · lify-internal').first().waitFor({ timeout: 10_000 })
       expect(portal.searches()).toBe(1)
+      const secondData = readdirSync(data).find(key => key !== firstKey)!
+      const history = () => localHistory(join(data, secondData, 'harness-home'), new AbortController().signal)
+      await expect.poll(history).toEqual(['Lify search demo\n\nLify Dev · lify-internal'])
       await settings(second)
       const opened = app.waitForEvent('window', { timeout: 5000 })
       await second.getByRole('button', { name: 'Lify 管理后台' }).click({ timeout: 5000 })

@@ -201,6 +201,8 @@ The development application menu offers Reload Page (Cmd+R on macOS, Ctrl+R else
 
 From the repository root, use `pnpm run dev` to watch workspace clients and the welcome page or `pnpm run start` to launch existing artifacts. See the [development guide](../../lify-docs/engineering/development.md#修改界面) for watch coverage and restart requirements. For local enterprise login tests, see the [mock Portal guide](../../lify-docs/engineering/development.md#企业登录开发准备).
 
+The [enterprise acceptance record](../../lify-docs/plans/enterprise-acceptance.md) lists the keyless replay cases, employee fixtures and macOS checks. Run the Electron checks against freshly built artifacts. They use isolated test homes and local services.
+
 `dev:desktop` builds the current Host, client bundles, Web frontend, and Electron shell, projects the built CLI and private Desktop Host packages with their workspace dependencies into a disposable desktop npm project, and launches Electron without resolving dsh from npm:
 
 ```sh

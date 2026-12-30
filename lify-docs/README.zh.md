@@ -16,7 +16,8 @@
 | 技术设计 | [桌面能力与运行规则](design/enterprise-capabilities.md) | 后台任务、联网、扩展、反馈和诊断 |
 | 开发计划 | [第 3.1 步决策记录](plans/enterprise-decisions.md) | 44 项已确认决策与任务编号 |
 | 开发计划 | [企业版分期计划](plans/enterprise-plan.md) | 交付顺序、试点验收、发布和回退 |
-| 开发计划 | [企业版开发交接](plans/enterprise-handoff.md) | 第 3.1 步结论、第 3.2 步入口及未验收范围 |
+| 开发计划 | [企业版模拟验收](plans/enterprise-acceptance.md) | 第 4.6 步结果、脱敏样例和复验步骤 |
+| 开发计划 | [企业版开发交接](plans/enterprise-handoff.md) | 当前进度、本机证据及未验收范围 |
 | 工程维护 | [本地开发](engineering/development.md) | 数据目录、构建启动、环境清单、打包和 PR 检查 |
 | 工程维护 | [同步上游](engineering/upstream-sync.md) | 更新 master、验证同步分支和合并到 dev |
 | 品牌资源 | [应用图标与 Logo 原稿](logo/README.zh.md) | 设计源文件、使用位置和资源生成命令 |

@@ -57,7 +57,7 @@ async function handle(request: IncomingMessage, response: ServerResponse, origin
 /**
  * Bind an ephemeral IPv4 loopback listener only on explicit source dev launches.
  * @param env - Source launcher environment. Deployment URLs and credentials are ignored.
- * @returns Local issuer and listener teardown.
+ * @returns Local issuer, in-memory test observations including the active stream count, and listener teardown.
  */
 export async function startMockPortal(env: NodeJS.ProcessEnv) {
   if (env.LIFY_MOCK_AUTH !== '1' || (env.LIFY_ENV ?? 'dev') !== 'dev') {
@@ -82,6 +82,7 @@ export async function startMockPortal(env: NodeJS.ProcessEnv) {
   }
   const origin = `http://127.0.0.1:${address.port}`
   return {
+    activeStreams: () => grants.streams,
     origin, usage, feedback: grants.feedback, searches: () => grants.searches, tools: () => grants.tools,
     verificationKey: grants.verificationKey, controls: grants.controls,
     async close() {

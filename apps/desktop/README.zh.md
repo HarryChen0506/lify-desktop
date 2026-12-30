@@ -201,6 +201,8 @@ macOS 和 Linux 从图形界面启动的程序只继承会话管理器提供的�
 
 从仓库根目录运行 `pnpm run dev` 可监听工作区客户端和欢迎页，`pnpm run start` 可快速启动已有产物。监听范围和重启条件见[本地开发指南](../../lify-docs/engineering/development.md#修改界面)。企业登录的本地测试见[模拟 Portal 使用说明](../../lify-docs/engineering/development.md#企业登录开发准备)。
 
+企业版的无密钥回放、员工样例和 macOS 验收步骤见[模拟验收记录](../../lify-docs/plans/enterprise-acceptance.md)。Electron 测试使用独立的临时用户目录及本机服务，运行前须构建最新产物。
+
 `dev:desktop` 会构建当前 Host、客户端 bundle、Web 前端和 Electron 壳，把已构建的 CLI 包、私有 Desktop Host 包及其 workspace 依赖投影为一次性桌面 npm 项目，然后直接启动 Electron；这条路径不从 npm 解析 dsh：
 
 ```sh

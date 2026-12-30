@@ -1,0 +1,33 @@
+[
+  {
+    "model": "lify-internal",
+    "source": "internal",
+    "status": "success"
+  },
+  {
+    "model": "lify-internal",
+    "source": "internal",
+    "status": "cancelled",
+    "code": "CANCELLED"
+  },
+  {
+    "model": "lify-external",
+    "source": "external",
+    "status": "success"
+  },
+  {
+    "model": "lify-external",
+    "source": "external",
+    "status": "success"
+  },
+  {
+    "model": "lify-internal",
+    "source": "internal",
+    "status": "success"
+  },
+  {
+    "model": "lify-external",
+    "source": "external",
+    "status": "success"
+  }
+]
