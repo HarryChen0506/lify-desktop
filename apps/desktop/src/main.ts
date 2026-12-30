@@ -55,6 +55,7 @@ import { pruneCrashReports, RendererConsoleTail, writeCrashReport, type CrashRep
 import { OperationJournal } from './operation-journal.ts'
 import { runOperationReportJob, type OperationReportJobResult } from './operation-report-job.ts'
 import { createLifyVault } from './lify-vault.ts'
+import { enterpriseWindows } from './lify-windows.ts'
 import { installLifyAccount } from './lify-account.ts'
 import { openWelcomeWindow } from './welcome-window.ts'
 import { WELCOME_IPC, needsWelcome, type WelcomeNotice } from './welcome-api.ts'
@@ -505,6 +506,16 @@ async function main(): Promise<void> {
     }
     let awaitingBrowser = false
     const supported = process.platform === 'darwin' || process.platform === 'win32'
+    let mode: boolean | undefined
+    let closing = false
+    let leaving = false
+    const workspaceFailed = () => {
+      if (closing || leaving) return
+      focus()
+      if (welcome && !welcome.isDestroyed()) {
+        welcome.webContents.send(WELCOME_IPC.enterpriseState, { phase: 'error', reason: 'workspace' })
+      }
+    }
     const account = await installLifyAccount(lify, {
       clientVersion: desktopClientVersion(),
       vault: createLifyVault(lify, supported ? safeStorage : undefined),
@@ -513,6 +524,18 @@ async function main(): Promise<void> {
         return shell.openExternal(url)
       },
       changed(view) {
+        if (closing || (leaving && view.phase !== 'ending')) return
+        if (view.phase === 'signedIn' || view.phase === 'offline') {
+          const online = view.phase === 'signedIn'
+          if (online !== mode) {
+            mode = online
+            void workspaces.transition(online)
+          }
+        } else if (view.phase !== 'renewing' && view.phase !== 'saving' && mode !== undefined) {
+          mode = undefined
+          if (!leaving) void workspaces.transition()
+          focus()
+        }
         if (!welcome || welcome.isDestroyed()) return
         welcome.webContents.send(WELCOME_IPC.enterpriseState, view)
         if (awaitingBrowser && (view.phase === 'consent' || view.phase === 'signedIn' || view.phase === 'error' || view.phase === 'idle')) {
@@ -521,10 +544,37 @@ async function main(): Promise<void> {
         }
       },
     })
+    const workspaces = enterpriseWindows(lify, account, {
+      ...resources, clientVersion: desktopClientVersion(), locale: locale.id,
+      primaryRuntime: development ? developmentPrimaryRuntime() : join(process.resourcesPath, 'runtime', 'primary-runtime'),
+    }, workspaceFailed)
     try {
-      welcome = await openWelcomeWindow(locale, { enterprise: account.enterprise, mock: lify.mock })
+      welcome = await openWelcomeWindow(locale, {
+        mock: lify.mock,
+        async enterprise(action) {
+          if (leaving || closing) return { phase: 'ending' }
+          if ((action === 'open' || action === 'local') && mode !== undefined) {
+            void workspaces.transition(mode, false, action === 'local')
+            return account.enterprise('read')
+          }
+          if (action === 'clear' || action === 'logout' || action === 'switch') {
+            if (action === 'switch' && !account.canUse('switch')) return account.enterprise('read')
+            leaving = true
+            mode = undefined
+            const clear = action === 'clear' && account.workspaceOwner() !== undefined
+            const closed = workspaces.transition(undefined, clear)
+            const view = await account.enterprise(action === 'clear' ? 'logout' : action)
+            const success = await closed.then(() => true, () => false)
+            leaving = false
+            const result = success ? view : { phase: 'error', reason: 'clear' } as const
+            if (welcome && !welcome.isDestroyed()) welcome.webContents.send(WELCOME_IPC.enterpriseState, result)
+            return result
+          }
+          return account.enterprise(action)
+        },
+      })
     } catch (error) {
-      await account.dispose()
+      await Promise.all([workspaces.dispose(), account.dispose()])
       throw error
     }
     const resume = () => { void account.recheck() }
@@ -538,13 +588,24 @@ async function main(): Promise<void> {
     welcome.webContents.on('before-mouse-event', (_event, input) => {
       if (input.type === 'mouseDown') void account.activity()
     })
-    focusPrimaryWindow = focus
+    focusPrimaryWindow = () => { if (!workspaces.focus()) focus() }
     app.on('activate', focus)
-    welcome.once('closed', () => {
+    function shutdown() {
+      if (closing) return
+      closing = true
       powerMonitor.off('resume', resume)
       app.off('activate', focus)
-      void account.dispose().then(() => { app.quit() }, () => { app.exit(1) })
-    })
+      void Promise.all([workspaces.dispose(), account.dispose()]).then(() => {
+        app.off('before-quit', beforeQuit)
+        app.quit()
+      }, () => { app.exit(1) })
+    }
+    function beforeQuit(event: Electron.Event) {
+      event.preventDefault()
+      shutdown()
+    }
+    app.on('before-quit', beforeQuit)
+    welcome.once('closed', shutdown)
     return
   }
   const primaryRuntime = development

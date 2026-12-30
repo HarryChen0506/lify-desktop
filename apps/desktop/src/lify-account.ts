@@ -569,6 +569,12 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
     })
   }
 
+  function workspaceOwner() {
+    if (disposed || ending) return
+    if (view.phase === 'signedIn') return session?.userId
+    if (view.phase === 'offline') return suspended?.userId
+  }
+
   const enterprise: EnterpriseWelcome['enterprise'] = async (action) => {
     await recovery
     if (disposed) throw new Error('Lify: login window closed')
@@ -616,7 +622,7 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
   })
   const recovery = restore()
   return {
-    enterprise: ctx.lifyAccount.enterprise, ensureAccess, activity, recheck, setForeground, canUse,
+    enterprise: ctx.lifyAccount.enterprise, ensureAccess, activity, recheck, setForeground, canUse, workspaceOwner,
     dispose: () => ctx.fiber.dispose(),
   }
 }

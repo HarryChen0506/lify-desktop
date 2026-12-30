@@ -42,14 +42,18 @@ LIFY_MOCK_AUTH=1 pnpm run dev
 LIFY_MOCK_AUTH=1 LIFY_MOCK_ORIGIN='http://127.0.0.1:<port>' LIFY_MOCK_PUBLIC_KEY='<key>' pnpm run dev
 ```
 
-在安全存储可用的机器上登录，关闭窗口后用同一命令重启。确认无需打开浏览器即可显示原员工。退出登录后再重启，应回到登录页。结束后在第一个终端按 Ctrl+C。模拟启动仅构建桌面壳，修改后重新启动。
+在安全存储可用的机器上登录，关闭窗口后用同一命令重启。确认无需打开浏览器即可显示原员工。退出登录后再重启，应回到登录页。结束后在第一个终端按 Ctrl+C。模拟启动会准备桌面 Host 和配套运行时，已有 Host 与 Web 产物时复用。修改桌面壳后重启，修改 Host 或 Web 后先更新相关产物。
 
-主进程使用 `electron-user-data/lify-session.bin` 保存当前账号的加密恢复记录。只在主进程解密，校验环境、签发方、模拟标记及刷新后的员工身份。刷新请求发送前先移除旧记录，结果不确定时须重新授权。企业登录仍停留在身份展示页，不启动工作区 Host、模型或扩展。同目录的 `lify-device` 保存随机设备标识。签名配置、离线凭证和最近观察时间随刷新凭证加密保存。模拟服务不可达时重启，检查离线截止时间、重新连接和退出。按账号加载工作区见 4.1。
+主进程使用 `electron-user-data/lify-session.bin` 保存当前账号的加密恢复记录。只在主进程解密，校验环境、签发方、模拟标记及刷新后的员工身份。刷新请求发送前先移除旧记录，结果不确定时须重新授权。同目录的 `lify-device` 保存随机设备标识。签名配置、离线凭证和最近观察时间随刷新凭证加密保存。模拟服务不可达时重启，检查离线截止时间、重新连接和退出。账号隔离规则见[本地数据与切换账号](../design/enterprise-account.md#本地数据与切换账号)。
 
-回归测试自行创建回环服务。macOS 端到端测试使用临时应用目录和独立 Chromium 窗口，中文用例要求系统安全存储可用，英文用例模拟存储不可用。先构建桌面壳。
+用同一个模拟 Portal 验证工作区。林示例登录后在账号窗口点击「新建工作区窗口」，两个工作区共享当前员工的会话。切换到陈示例时原窗口应全部关闭，切回林示例时应恢复原分区。退出默认保留数据。仅在一次性测试账号上验证「清除并退出」，检查另一账号、旧数据和默认项目文件均保留。
+
+断网时用「本地工作区」搜索会话文本、编辑草稿和调整字号。重连后在账号窗口点「本地会话与草稿」查看原草稿，按需复制到对话。锁定后所有工作区窗口应关闭。在线 Host、模型配置及用户插件均不会在离线模式下启动。
+
+回归测试自行创建回环服务。macOS 端到端测试使用临时应用目录和独立 Chromium 窗口，中文用例要求系统安全存储可用，英文用例模拟存储不可用。先用上述模拟启动准备开发运行时，关闭窗口再执行。
 
 ```sh
-pnpm exec vitest run apps/desktop/tests/lify-account.spec.ts apps/desktop/tests/lify-mock.spec.ts
+pnpm exec vitest run apps/desktop/tests/lify-account.spec.ts apps/desktop/tests/lify-mock.spec.ts apps/desktop/tests/lify-workspace.spec.ts
 pnpm --dir apps/desktop run build
 pnpm run test:e2e apps/desktop/tests/lify-login.e2e.ts
 ```

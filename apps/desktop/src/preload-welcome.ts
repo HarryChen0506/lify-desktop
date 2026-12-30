@@ -1,6 +1,8 @@
 import type { AccountView, SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
 /** Localized welcome copy and write-only credential actions. */
 
+import { DESKTOP_IPC } from './ipc.ts'
+import { syncNativeTheme } from './preload-theme.ts'
 import { installLinuxCaption } from './linux-caption.ts'
 import { contextBridge, ipcRenderer } from 'electron'
 import { lifyLocale } from './lify-locale.ts'
@@ -13,7 +15,21 @@ if (locale === undefined) throw new Error('desktop welcome: missing window local
 if (process.platform === 'linux') installLinuxCaption(locale)
 const dictionary = lifyLocale(resolveDesktopLocale(locale), process.argv.findLast(arg => arg.startsWith('--lify-product='))?.slice('--lify-product='.length))
 const login = process.argv.findLast(arg => arg.startsWith('--lify-login='))
-if (login) {
+if (process.argv.includes('--lify-workspace')) {
+  if (location.protocol === 'dsh-app:' && location.hostname === 'app' && process.isMainFrame) {
+    syncNativeTheme()
+    contextBridge.exposeInMainWorld('__DSH_LOCALE__', {
+      read: () => Promise.resolve({ languages: [dictionary.id], preference: dictionary.id }),
+      onChange: (language: string) => { ipcRenderer.send(DESKTOP_IPC.localeChanged, language) },
+    })
+    contextBridge.exposeInMainWorld('dshDesktopBoot', {
+      ready: () => ipcRenderer.invoke(WELCOME_IPC.workspace),
+      failed: () => ipcRenderer.invoke(WELCOME_IPC.bootFailure),
+    })
+  }
+} else if (process.argv.includes('--lify-local')) {
+  contextBridge.exposeInMainWorld('dshWelcome', { ...dictionary, history: () => ipcRenderer.invoke(WELCOME_IPC.local) })
+} else if (login) {
   const enterprise: EnterpriseWelcome = {
     ...dictionary,
     mock: login === '--lify-login=mock',

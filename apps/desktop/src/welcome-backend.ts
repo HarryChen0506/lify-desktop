@@ -1,6 +1,7 @@
 import type { ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 /** Native welcome operations using the shared Web authentication and RPC APIs. */
 
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { randomUUID } from 'node:crypto'
 import { desktopAccountBackend, type DesktopAccountBackend } from './account-backend.ts'
 
@@ -23,6 +24,13 @@ export interface DesktopWelcomeBackend {
   report(event: ProductEvent): Promise<void>
   /** @returns Configured-key presence and the shared language and theme preferences, without credential values. */
   read(): Promise<WelcomeState>
+  /**
+   * Apply shared desktop appearance before the first workspace window opens.
+   * @param language - Confirmed shell locale.
+   * @param theme - Native appearance preference.
+   * @param signal - Current employee lifetime.
+   */
+  applyAppearance(language: string, theme: 'light' | 'dark' | 'system', signal: AbortSignal): Promise<void>
   /** @returns The saved UI language without account or provider requests. */
   readLocalePreference(): Promise<string | null>
   /**
@@ -138,6 +146,17 @@ export function connectDesktopWelcome(
       return enabled
     },
     async report(event) { await invoke({ namespace: 'productAnalytics', method: 'report', args: { event } }, AbortSignal.timeout(1000)) },
+    async applyAppearance(language, theme, signal) {
+      const settings = await invoke({ namespace: 'settings', method: 'describe', args: {} }, signal)
+      if (!record(settings) || !Array.isArray(settings.namespaces)) {
+        throw new HarnessError('Missing settings namespaces', 'LIFY_SETTINGS_INVALID')
+      }
+      for (const [ns, preference] of [['locale', language], ['ui-theme', theme]] as const) {
+        const current: unknown = settings.namespaces.find((item: unknown) => record(item) && item.ns === ns)
+        if (!record(current) || !record(current.value) || current.value.preference === preference) continue
+        await invoke({ namespace: 'settings', method: 'update', args: { ns, patch: { preference } } }, signal)
+      }
+    },
     async readLocalePreference() {
       const settings = await invoke({ namespace: 'settings', method: 'describe', args: {} })
       if (!record(settings) || !Array.isArray(settings.namespaces)) throw new Error('desktop welcome: missing settings namespaces')

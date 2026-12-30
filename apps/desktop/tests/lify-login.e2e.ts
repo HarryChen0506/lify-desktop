@@ -1,10 +1,12 @@
 /** Exercise the built macOS shell and sandboxed welcome bridge using a private browser window. */
-import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
+import { conversation } from './lify-history-fixture.ts'
+import { developmentRuntimeDirectory } from '../scripts/desktop-build-paths.mjs'
 import { startMockPortal } from '../scripts/lify-mock/portal.ts'
 import { writeDesktopLocaleCache } from '../src/locale-cache.ts'
 
@@ -31,7 +33,10 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     ].join('\n'))
     const launch = () => _electron.launch({
       executablePath, args: [home], timeout: 15_000,
-      env: { LIFY_ENV: 'dev', LIFY_MOCK_AUTH: '1', LIFY_MOCK_ORIGIN: portal.origin, LIFY_MOCK_PUBLIC_KEY: portal.verificationKey },
+      env: {
+        DSH_DESKTOP_PRIMARY_RUNTIME_DIR: developmentRuntimeDirectory(),
+        DSH_DESKTOP_DSH_DIR: join(root, '.desktop-build/development/project'),
+        LIFY_ENV: 'dev', LIFY_MOCK_AUTH: '1', LIFY_MOCK_ORIGIN: portal.origin, LIFY_MOCK_PUBLIC_KEY: portal.verificationKey },
     })
     let app = await launch()
     onTestFinished(() => app.close())
@@ -50,6 +55,7 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     if (language === 'en') {
       await app.evaluate(({ safeStorage }) => { safeStorage.isAsyncEncryptionAvailable = () => Promise.resolve(false) })
     }
+    expect(existsSync(join(home, '.lify-mock', 'workspaces'))).toBe(false)
     const buttons = page.locator('button')
     await page.getByRole('button', { name: language === 'en' ? 'Sign in with work account' : '登录企业账号' }).waitFor()
     expect(await buttons.count()).toBe(1)
@@ -79,8 +85,68 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     }
     await page.getByText(/林示例/).waitFor({ timeout: 30_000 })
     await browser.close()
+    async function onlineWindow() {
+      await expect.poll(() => app.windows().some(w => w.url().startsWith('dsh-app:')), { timeout: 25_000 }).toBe(true)
+      const workspace = app.windows().find(w => w.url().startsWith('dsh-app:'))!
+      await workspace.getByText(language === 'en' ? /New session/i : /新会话/).first().waitFor({ timeout: 15_000 })
+      return workspace
+    }
+    let firstOwner: string | undefined
+    const workspace = await onlineWindow()
+    if (language === 'zh-CN') {
+      const data = join(home, '.lify-mock', 'workspaces')
+      const [firstKey] = readdirSync(data)
+      expect(firstKey).toBeTruthy()
+      const firstRoot = join(data, firstKey!)
+      await workspace.evaluate(() => { localStorage.setItem('isolation', 'employee-a') })
+      await page.getByRole('button', { name: '新建工作区窗口' }).click()
+      await expect.poll(() => app.windows().length, { timeout: 10_000 }).toBe(3)
+      const other = app.windows().find(w => w !== page && w !== workspace)!
+      await other.waitForURL('dsh-app://app/**')
+      expect(await other.evaluate(() => localStorage.getItem('isolation'))).toBe('employee-a')
+      async function switchTo(employee: string) {
+        await page.getByRole('button', { name: '切换账号' }).click()
+        await page.getByRole('button', { name: '登录企业账号' }).waitFor({ timeout: 20_000 })
+        expect(app.windows()).toHaveLength(1)
+        const next = await authorize()
+        await next.locator('[value=' + employee + ']').click()
+        await next.close()
+        return onlineWindow()
+      }
+      const second = await switchTo('manager')
+      expect(workspace.isClosed() && other.isClosed()).toBe(true)
+      expect(await second.evaluate(() => localStorage.getItem('isolation'))).toBeNull()
+      await second.evaluate(() => { localStorage.setItem('isolation', 'employee-b') })
+      expect(readdirSync(data)).toHaveLength(2)
+      const again = await switchTo('engineer')
+      expect(await again.evaluate(() => localStorage.getItem('isolation'))).toBe('employee-a')
+      expect(await page.getByRole('checkbox').isChecked()).toBe(false)
+      expect(existsSync(firstRoot)).toBe(true)
+      firstOwner = firstKey
+      portal.controls.unavailable = true
+      await page.evaluate(() => { window.dispatchEvent(new Event('offline')) })
+      await page.getByText('离线模式').waitFor()
+      expect(again.isClosed()).toBe(true)
+      await expect.poll(() => app.windows().length, { timeout: 10_000 }).toBe(2)
+      const reader = app.windows().find(w => w !== page)!
+      await reader.getByRole('textbox', { name: '本地草稿' }).fill('离线草稿')
+      await reader.getByText('没有匹配的本地会话').waitFor({ timeout: 5000 })
+    }
+    if (language === 'en') {
+      portal.controls.unavailable = true
+      await page.evaluate(() => { window.dispatchEvent(new Event('offline')) })
+      await page.getByText('Online verification required').waitFor()
+      expect(workspace.isClosed()).toBe(true)
+      expect(app.windows()).toHaveLength(1)
+      portal.controls.unavailable = false
+      portal.controls.revoked = true
+      await page.getByRole('button', { name: 'Reconnect' }).click()
+      await page.getByText('This account lacks access. Contact your administrator.').waitFor()
+      expect(readdirSync(join(home, '.lify-mock', 'workspaces'))).toHaveLength(1)
+    }
     expect(existsSync(recovery)).toBe(language === 'zh-CN')
     await app.close()
+    if (firstOwner) await conversation(join(home, '.lify-mock', 'workspaces', firstOwner, 'harness-home'))
     portal.controls.unavailable = true
     app = await launch()
     const restored = await app.firstWindow({ timeout: 15_000 })
@@ -88,11 +154,32 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     if (language === 'zh-CN') {
       await restored.getByText('离线模式').waitFor()
       await restored.getByText(/林示例/).waitFor()
+      await expect.poll(() => app.windows().length, { timeout: 10_000 }).toBe(2)
+      const offline = app.windows().find(w => w !== restored)!
+      const draft = offline.getByRole('textbox', { name: '本地草稿' })
+      expect(await draft.inputValue()).toBe('离线草稿')
+      await draft.fill('本地草稿示例')
+      await offline.getByRole('button', { name: 'Mock employee A' }).waitFor({ timeout: 5_000 })
+      await offline.getByRole('searchbox').fill('missing')
+      await offline.getByText('没有匹配的本地会话').waitFor({ timeout: 5_000 })
+      await offline.getByRole('searchbox').fill('employee')
+      await offline.getByRole('button', { name: 'Mock employee A' }).waitFor({ timeout: 5_000 })
       portal.controls.unavailable = false
       await restored.getByRole('button', { name: '重新连接' }).click()
       await restored.getByText(/研发部/).waitFor()
-      await restored.getByRole('button', { name: '退出登录' }).click()
-      await restored.getByRole('button', { name: '登录企业账号' }).waitFor()
+      const returned = await onlineWindow()
+      expect(offline.isClosed()).toBe(true)
+      await restored.getByRole('button', { name: '本地会话与草稿' }).click()
+      await expect.poll(() => app.windows().length, { timeout: 10_000 }).toBe(3)
+      const local = app.windows().find(w => w !== restored && w !== returned)!
+      expect(await local.getByRole('textbox', { name: '本地草稿' }).inputValue()).toBe('本地草稿示例')
+      expect(await restored.getByRole('checkbox').isChecked()).toBe(false)
+      await restored.getByRole('checkbox').check()
+      await restored.getByRole('button', { name: '清除并退出' }).click()
+      await restored.getByRole('button', { name: '登录企业账号' }).waitFor({ timeout: 20_000 })
+      const remaining = readdirSync(join(home, '.lify-mock', 'workspaces'))
+      expect(remaining).toHaveLength(1)
+      expect(remaining).not.toContain(firstOwner)
     } else {
       await restored.getByRole('button', { name: 'Sign in with work account' }).waitFor()
     }

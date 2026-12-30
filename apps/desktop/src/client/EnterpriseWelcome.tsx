@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { EnterpriseView, EnterpriseWelcome } from '../welcome-api.ts'
 
 const zh = {
+  local: '本地会话与草稿', open: '新建工作区窗口', clearLabel: '退出时清除此账号在本机的应用数据', clearAction: '清除并退出',
+  clear: '未能完整清除本机数据，请检查文件权限。', workspace: '无法打开工作区，请退出后重新登录。',
   offline: '离线模式', locked: '需要联网验证', reconnect: '重新连接', until: '离线授权到期时间',
   clock: '系统时间异常，请校准后重新连接。', expired: '离线授权已到期，请连接企业网络。',
   unavailable: '当前没有可用的离线授权，请连接企业网络。', policy: '无法验证企业配置或离线授权，请重新登录。',
@@ -25,6 +27,8 @@ const zh = {
   invalid: '无法验证登录结果，请重新授权。', network: '无法完成验证，请检查企业网络后重新登录。',
 }
 const en: Record<keyof typeof zh, string> = {
+  local: 'Local conversations and draft', open: 'New workspace window', clearLabel: 'Remove this account’s app data on this device', clearAction: 'Remove data and sign out',
+  clear: 'Could not remove all local data. Check file permissions.', workspace: 'Workspace unavailable. Sign out and try again.',
   offline: 'Offline mode', locked: 'Online verification required', reconnect: 'Reconnect', until: 'Offline access ends',
   clock: 'Check your system clock and reconnect.', expired: 'Offline access has expired. Connect to the company network.',
   unavailable: 'Offline access is unavailable. Connect to the company network.', policy: 'Cannot verify company settings or offline access. Sign in again.',
@@ -55,6 +59,7 @@ const en: Record<keyof typeof zh, string> = {
 export function EnterprisePage({ api }: { api: EnterpriseWelcome }) {
   const m = api.id === 'zh-CN' ? zh : en
   const [view, setView] = useState<EnterpriseView>({ phase: 'renewing' })
+  const [clear, setClear] = useState(false)
   const actions = useRef<HTMLDivElement>(null)
   useEffect(() => {
     document.documentElement.lang = api.id
@@ -66,7 +71,7 @@ export function EnterprisePage({ api }: { api: EnterpriseWelcome }) {
     }).catch(() => { if (pending) setView({ phase: 'error', reason: 'network' }) })
     return () => { pending = false; stop() }
   }, [api])
-  useEffect(() => { actions.current?.querySelector('button')?.focus() }, [view.phase])
+  useEffect(() => { setClear(false); actions.current?.querySelector('button')?.focus() }, [view.phase])
   function run(action: Parameters<EnterpriseWelcome['enterprise']>[0]) {
     void api.enterprise(action).catch(() => { setView({ phase: 'error', reason: 'network' }) })
   }
@@ -88,21 +93,32 @@ export function EnterprisePage({ api }: { api: EnterpriseWelcome }) {
         {detail && <p>{detail}</p>}
       </section>
       <div className="actions" ref={actions}>
-        {(phase === 'idle' || phase === 'error') && <button className="primary" onClick={() => { run('start') }}>
+        {(phase === 'signedIn' || phase === 'offline') && <>
+          <button className="primary" onClick={() => { run('open') }}>{m.open}</button>
+          {phase === 'signedIn' && <button className="secondary" onClick={() => { run('local') }}>{m.local}</button>}
+          <label className="lify-clear"><input type="checkbox" checked={clear}
+            onChange={(event) => { setClear(event.currentTarget.checked) }} />{m.clearLabel}</label>
+        </>}
+        {phase === 'error' && view.reason === 'workspace' && <button className="primary" onClick={() => { run('logout') }}>{m.logout}</button>}
+        {(phase === 'idle' || (phase === 'error' && view.reason !== 'workspace')) && <button className="primary" onClick={() => { run('start') }}>
           {phase === 'idle' ? m.start : m.retry}
         </button>}
         {phase === 'waiting' && <button className="primary" onClick={() => { run('reopen') }}>{m.reopen}</button>}
         {busy && <button className="secondary" onClick={() => { run('cancel') }}>{m.cancel}</button>}
         {(phase === 'offline' || phase === 'locked') && <>
           <button className="primary" onClick={() => { run('reconnect') }}>{m.reconnect}</button>
-          <button className="secondary" onClick={() => { run('logout') }}>{m.logout}</button>
+          <button className="secondary" onClick={() => { run(clear && phase === 'offline' ? 'clear' : 'logout') }}>
+            {clear && phase === 'offline' ? m.clearAction : m.logout}
+          </button>
         </>}
         {phase === 'consent' && <>
           <button className="primary" onClick={() => { run('temporary') }}>{m.temporary}</button>
           <button className="secondary" onClick={() => { run('logout') }}>{m.cancel}</button>
         </>}
-        {phase === 'signedIn' && <button className="primary" onClick={() => { run('logout') }}>{m.logout}</button>}
-        {phase === 'signedIn' && <button className="secondary" onClick={() => { run('switch') }}>{m.switch}</button>}
+        {phase === 'signedIn' && <button className="secondary" onClick={() => { run(clear ? 'clear' : 'logout') }}>
+          {clear ? m.clearAction : m.logout}
+        </button>}
+        {phase === 'signedIn' && !clear && <button className="secondary" onClick={() => { run('switch') }}>{m.switch}</button>}
       </div>
     </main>
   </>

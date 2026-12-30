@@ -122,11 +122,14 @@ async function main(): Promise<void> {
     if (attached !== undefined) resolveLifyProfile(false, {}, env, homedir())
     const portal = attached === undefined ? await startMockPortal(env) : undefined
     try {
+      if (!existsSync(join(REPOSITORY_ROOT, 'apps/desktop-host/lib/index.js'))
+        || !existsSync(join(REPOSITORY_ROOT, 'apps/web/dist/index.html'))) await runPackageScript('build:artifacts', REPOSITORY_ROOT)
       await runPackageScript('build', APP_ROOT)
+      await prepareHost()
       const electron: unknown = createRequire(import.meta.url)('electron')
       if (typeof electron !== 'string') throw new Error('Lify: Electron is unavailable')
       await run(electron, [APP_ROOT], APP_ROOT, {
-        ...env, LIFY_MOCK_ORIGIN: portal?.origin ?? attached,
+        ...env, DSH_DESKTOP_PRIMARY_RUNTIME_DIR: developmentRuntimeDirectory(), LIFY_MOCK_ORIGIN: portal?.origin ?? attached,
         LIFY_MOCK_PUBLIC_KEY: portal?.verificationKey ?? process.env.LIFY_MOCK_PUBLIC_KEY,
       })
     } finally {
@@ -166,6 +169,11 @@ async function main(): Promise<void> {
   ]) {
     if (!existsSync(path)) throw new Error(`desktop development: missing built artifact ${path}`)
   }
+  await prepareHost()
+  await launchElectron(development, values.watch)
+}
+
+async function prepareHost() {
   const version = packageVersion(join(APP_ROOT, 'package.json'), 'desktop package')
   const pnpmVersion = packageVersion(join(APP_ROOT, 'node_modules', 'pnpm', 'package.json'), 'pnpm package')
   const release: DesktopRelease = {
@@ -185,7 +193,6 @@ async function main(): Promise<void> {
     target: resolveDesktopBuildTarget(),
   })
   await preparePrimaryRuntime()
-  await launchElectron(development, values.watch)
 }
 
 await main().catch((error: unknown) => {

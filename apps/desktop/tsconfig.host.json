@@ -9,6 +9,9 @@
   ],
   "references": [
     {
+      "path": "../../packages/session/session-persistence-jsonl"
+    },
+    {
       "path": "../desktop-host"
     },
     {

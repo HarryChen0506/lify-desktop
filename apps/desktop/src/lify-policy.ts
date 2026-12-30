@@ -91,4 +91,4 @@ export function verifyLifyPolicy(record: PolicyRecord, owner: Owner, nonce?: str
 }
 
 /** Operations the workspace may request from the account owner. */
-export type EnterpriseOperation = 'history' | 'draft' | 'settings' | 'model' | 'agent' | 'tool' | 'mcp' | 'extension' | 'switch'
+export type EnterpriseOperation = 'workspace' | 'history' | 'draft' | 'settings' | 'model' | 'agent' | 'tool' | 'mcp' | 'extension' | 'switch'

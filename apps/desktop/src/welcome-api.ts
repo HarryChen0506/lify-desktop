@@ -6,6 +6,9 @@ import type { DesktopLocale } from './locale.ts'
 
 /** Private native welcome channels, installed only while its window exists. */
 export const WELCOME_IPC = {
+  workspace: 'lify:workspace',
+  bootFailure: 'lify:boot-failure',
+  local: 'lify:local',
   enterprise: 'lify-welcome:enterprise',
   enterpriseState: 'lify-welcome:state',
   saveApiKey: 'dsh-welcome:save-api-key',
@@ -84,14 +87,20 @@ export type EnterpriseView =
   | { phase: 'idle' | 'opening' | 'waiting' | 'checking' | 'renewing' | 'saving' | 'consent' | 'ending' }
   | { phase: 'offline'; name: string; until: number }
   | { phase: 'locked'; reason: 'clock' | 'expired' | 'unavailable' }
-  | { phase: 'error'; reason: 'incompatible' | 'policy' | 'configuration' | 'browser' | 'listener' | 'timeout' | 'denied' | 'full' | 'invalid' | 'network' | 'storage' | 'unconfirmed' }
+  | { phase: 'error'; reason: 'workspace' | 'clear' | 'incompatible' | 'policy' | 'configuration' | 'browser' | 'listener' | 'timeout' | 'denied' | 'full' | 'invalid' | 'network' | 'storage' | 'unconfirmed' }
   | { phase: 'signedIn'; name: string; department: string; temporary?: boolean }
 
 /** Isolated enterprise welcome bridge. */
 export interface EnterpriseWelcome extends DesktopLocale {
   /** @param action - User intent or initial state request. @returns Current presentation state. */
-  enterprise(action: 'read' | 'start' | 'reopen' | 'cancel' | 'switch' | 'logout' | 'temporary' | 'reconnect'): Promise<EnterpriseView>
+  enterprise(action: 'read' | 'start' | 'reopen' | 'cancel' | 'switch' | 'logout' | 'temporary' | 'reconnect' | 'open' | 'clear' | 'local'): Promise<EnterpriseView>
   /** @param receive - Display state subscriber. @returns Unsubscribe function. */
   subscribe(receive: (view: EnterpriseView) => void): () => void
   mock: boolean
+}
+
+/** Local read-only conversations and account-partitioned editing. */
+export interface LocalWorkspace extends DesktopLocale {
+  /** @returns Text visible to the current offline account. */
+  history(): Promise<string[]>
 }
