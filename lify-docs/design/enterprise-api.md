@@ -1,10 +1,10 @@
 # Lify 桌面登录与业务接口
 
-第 4.6 步已验证[本地模拟样例](#本地模拟样例)，并提供[脱敏快照](../plans/enterprise-acceptance.md#交付给-portal-的样例)。其余接口仍为草案，Portal 尚未提供这些桌面接口。真实接入前应以同一组脱敏请求、响应和失败样例验证两端。配置来源见[环境方案](environments.md)，用户行为见[企业账号方案](enterprise-account.md)。
+第 4.6 步已验证[本地模拟样例](#本地模拟样例)，并提供[脱敏快照](../plans/enterprise-acceptance.md#交付给-portal-的样例)。Portal 5.1 至 5.3 的认证、管理和模型网关已用于[本地联合验收](../plans/enterprise-acceptance.md#本地联合验收)。反馈接口仍为草案。配置来源见[环境方案](environments.md)，用户行为见[企业账号方案](enterprise-account.md)。
 
 ## 客户端登记
 
-子系统编码为 `lify-desktop`。每套环境以对应 Portal 根地址为 `issuer`，API 固定为同源 `/api`，不使用客户端密钥。标识已选定，仍需在 Portal 登记并核对部署清单。旧 Web 子系统 `lify` 的授权桥、共享密钥和会话均不得复用。
+子系统编码为 `lify-desktop`。每套环境以对应 Portal 根地址为 `issuer`，API 固定为同源 `/api`，不使用客户端密钥。Portal 已登记三套身份，实际部署清单仍需逐套核对。旧 Web 子系统 `lify` 的授权桥、共享密钥和会话均不得复用。
 
 | 环境 | 应用 | client_id | audience |
 | --- | --- | --- | --- |
@@ -18,17 +18,17 @@
 
 以下路径均相对 `/api/lify`。浏览器使用 Portal 自己的登录会话，桌面 Host 使用专用授权。OAuth 端点保留标准字段，设计参考 [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) 和 [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700)。当前 HTTP 部署的限制见[登录保护](environments.md#ip-直连与登录保护)。
 
-1. Host 生成一次性随机 `state` 和 PKCE 校验值，只监听 `127.0.0.1` 临时端口。回调固定为 `http://127.0.0.1:{port}/oauth/callback`。浏览器打开 `GET /auth/authorize`，带 `response_type=code`、`client_id`、`redirect_uri`、`state`、`code_challenge` 和 `code_challenge_method=S256`。受众由同环境客户端登记约束。
-2. Portal 校验客户端、回调和权限，完成必要的改密、员工确认及设备选择。成功只回传 `code` 和 `state`，取消返回授权错误和原状态。无效回调地址不得重定向。授权码从签发起 60 秒有效。
-3. Host 匹配当前尝试、路径和状态，通过 `POST /auth/token` 提交表单 `grant_type=authorization_code`、`code`、`client_id`、相同的 `redirect_uri` 和 `code_verifier`。服务端校验环境、授权、PKCE 和回调，原子消费授权码。过期、重放、跨环境和不匹配均拒绝。
-4. 成功响应含 `token_type`、`access_token`、`expires_in`（默认 7200 秒）和 `refresh_token`。两种令牌均不透明。Host 读取 `GET /auth/me` 及 `GET /client/config`，验证权限后才允许打开工作区。浏览器结果页提示返回客户端，不强关标签页。
+1. Desktop 主进程生成一次性随机 `state` 和 PKCE 校验值，只监听 `127.0.0.1` 临时端口。回调固定为 `http://127.0.0.1:{port}/oauth/callback`。浏览器打开 `GET /auth/authorize`，带 `response_type=code`、`client_id`、`redirect_uri`、`state`、`code_challenge` 和 `code_challenge_method=S256`。受众由同环境客户端登记约束。
+2. Portal 校验客户端、回调和权限，完成必要的改密、员工确认及设备选择。改密撤销原有桌面会话。设备已满时表单通过单选组提交唯一的 `replacement`，值为待下线的会话 ID。成功只回传 `code` 和 `state`，取消返回授权错误和原状态。无效回调地址不得重定向。授权码从签发起 60 秒有效。
+3. Desktop 主进程匹配当前尝试、路径和状态，通过 `POST /auth/token` 提交表单 `grant_type=authorization_code`、`code`、`client_id`、相同的 `redirect_uri` 和 `code_verifier`。服务端校验环境、授权、PKCE 和回调，原子消费授权码。过期、重放、跨环境和不匹配均拒绝。
+4. 成功响应含 `token_type`、`access_token`、`expires_in`（默认 7200 秒）和 `refresh_token`。两种令牌均不透明。主进程读取 `GET /auth/me`、`GET /auth/session` 及 `GET /client/config`，验证权限后才允许打开工作区。浏览器结果页提示返回客户端，不强关标签页。
 5. 刷新使用同一令牌端点及 `grant_type=refresh_token`、`client_id`、`refresh_token`。Portal 轮换并检测旧令牌重放。主动退出通过 `POST /auth/revoke` 幂等撤销当前设备会话。Portal 对每次受保护请求检查当前会话和授权。
 
 一次授权等待 5 分钟，重复点击复用当前尝试，重新打开浏览器不延长等待。取消、超时、替换或应用关闭时停止监听，迟到回调和响应不能恢复身份。回环受阻时提示检查终端策略。不得将密码、授权码、校验值、完整回调 URL、令牌写入日志、诊断、模型请求或会话记录。错误响应和代理访问日志也须脱敏。
 
 ## 业务接口与数据
 
-| 拟议方法与路径 | 最小用途及校验 |
+| 方法与路径 | 最小用途及校验 |
 | --- | --- |
 | `GET /auth/me` | 返回本人资料和最终权限。无效会话与明确拒绝应可区分，不能把空资料当作授权成功。 |
 | `GET /auth/availability` | 刷新前匿名检查服务是否可达，避免断网时消耗刷新凭证。成功返回 `{"ok":true}`。 |
@@ -37,7 +37,11 @@
 | `GET /auth/devices` | 仅本人设备，含当前设备标记、最近活跃时间、有效状态及上限。 |
 | `POST /auth/devices/:id/revoke`、`POST /auth/devices/revoke-others` | 校验归属，分别退出本人指定设备、当前设备以外的全部设备。 |
 | `POST /auth/portal-link` | 为允许的目标页申请短期一次性访问标识，绑定目标账号。需浏览器另行登录并匹配，标识不能建立登录态。 |
-| `POST /feedback` | 本人提交[意见反馈](enterprise-capabilities.md#意见反馈与诊断)，关联脱敏问题编号。 |
+| `POST /auth/activity` | 员工在线操作续期，后台检查不续期。 |
+| `GET /client/model-status` | 仅返回获准模型 ID，不签发调用票据。 |
+| `POST /auth/model-grant` | 用访问令牌和表单 model 领取限时一次性票据。 |
+| `POST /v1/chat/completions` | 使用上述票据请求同一模型，按 SSE 返回文本或工具调用分片。 |
+| `POST /feedback`（待 5.4） | 本人提交[意见反馈](enterprise-capabilities.md#意见反馈与诊断)，关联脱敏问题编号。 |
 | `GET /admin/members`、`GET /admin/devices`、`POST /admin/sessions/:id/revoke` | Portal 管理端查询授权和设备，撤销指定会话。全设备撤销、授权变更及反馈处理也须逐次鉴权和审计。 |
 
 普通成功响应沿用 Portal 的 `ok` 和 `data`，无返回值可仅含 `ok`。响应头沿用 `x-request-id`。`userId`、`displayName`、`position` 分别映射 Portal 的 `id`、`name`、`title`。不新增 `username`。
