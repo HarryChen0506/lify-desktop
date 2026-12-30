@@ -1,14 +1,24 @@
 /** The desktop plugin and source Portal communicate over separate ephemeral listeners. */
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { startMockPortal } from '../scripts/lify-mock/portal.ts'
 import { installLifyAccount } from '../src/lify-account.ts'
+import { createLifyVault, type LifyVault } from '../src/lify-vault.ts'
 import { resolveLifyProfile } from '../src/lify-profile.ts'
 import type { EnterpriseView } from '../src/welcome-api.ts'
 
-async function fixture() {
+function memoryVault(): LifyVault {
+  let saved: { userId: string; refresh: string } | undefined
+  return {
+    read: () => Promise.resolve(saved),
+    save(userId, refresh) { saved = { userId, refresh }; return Promise.resolve() },
+    clear() { saved = undefined; return Promise.resolve() },
+  }
+}
+
+async function fixture(vault = memoryVault()) {
   const home = mkdtempSync(join(tmpdir(), 'lify-login-'))
   onTestFinished(() => { rmSync(home, { force: true, recursive: true }) })
   const portal = await startMockPortal({ LIFY_MOCK_AUTH: '1' })
@@ -19,6 +29,7 @@ async function fixture() {
   const history: EnterpriseView[] = []
   const opened: string[] = []
   const account = await installLifyAccount(profile, {
+    vault,
     async open(url) { opened.push(url) },
     changed(view) { history.push(view) },
   })
@@ -38,7 +49,17 @@ async function fixture() {
     expect(response.status).toBe(303)
     return new URL(response.headers.get('location') ?? '')
   }
-  return { ...account, history, opened, begin, decide, home, env, profile }
+  async function login() {
+    await fetch(await decide(await begin(), 'engineer'))
+    await vi.waitFor(() => { expect(['signedIn', 'consent']).toContain(history.at(-1)?.phase) })
+  }
+  async function restart() {
+    await account.dispose()
+    const next = await installLifyAccount(profile, { vault, open: vi.fn(), changed: view => history.push(view) })
+    onTestFinished(async () => { await next.dispose() })
+    return next
+  }
+  return { ...account, history, opened, begin, decide, home, env, profile, vault, login, restart }
 }
 
 it('reuses one browser attempt and verifies two employees without exposing credentials', async () => {
@@ -69,9 +90,15 @@ it('reuses one browser attempt and verifies two employees without exposing crede
         "phase": "checking",
       },
       {
+        "phase": "saving",
+      },
+      {
         "department": "研发部",
         "name": "林示例",
         "phase": "signedIn",
+      },
+      {
+        "phase": "ending",
       },
       {
         "phase": "idle",
@@ -84,6 +111,9 @@ it('reuses one browser attempt and verifies two employees without exposing crede
       },
       {
         "phase": "checking",
+      },
+      {
+        "phase": "saving",
       },
       {
         "department": "项目组",
@@ -192,7 +222,7 @@ it.each([
 it('rejects an unprotected production issuer without opening the browser', async () => {
   const f = await fixture()
   const open = vi.fn(async () => {})
-  const account = await installLifyAccount({ ...f.profile, environment: 'prod', mock: false }, { open, changed: vi.fn() })
+  const account = await installLifyAccount({ ...f.profile, environment: 'prod', mock: false }, { vault: memoryVault(), open, changed: vi.fn() })
   onTestFinished(async () => { await account.dispose() })
   expect(await account.enterprise('start')).toEqual({ phase: 'error', reason: 'configuration' })
   expect(open).not.toHaveBeenCalled()
@@ -213,9 +243,202 @@ it('reports an unavailable system browser and removes the pending attempt', asyn
   const f = await fixture()
   const changed = vi.fn()
   const account = await installLifyAccount(f.profile, {
-    open: () => Promise.reject(new Error('Browser unavailable')), changed,
+    vault: memoryVault(), open: () => Promise.reject(new Error('Browser unavailable')), changed,
   })
   onTestFinished(async () => { await account.dispose() })
   await account.enterprise('start')
   await vi.waitFor(() => { expect(changed).toHaveBeenLastCalledWith({ phase: 'error', reason: 'browser' }) })
+})
+
+const day = 86_400_000
+
+function clock() {
+  const start = Date.now()
+  const now = vi.spyOn(Date, 'now').mockReturnValue(start)
+  onTestFinished(() => { now.mockRestore() })
+  return (days: number) => now.mockReturnValue(start + days * day)
+}
+
+it('rotates once on concurrent expiry and again on restart with the verified owner', async () => {
+  const at = clock()
+  const f = await fixture()
+  await f.login()
+  const first = await f.vault.read()
+  expect(first?.userId).toBe('mock-001')
+  const calls = vi.spyOn(globalThis, 'fetch')
+  onTestFinished(() => { calls.mockRestore() })
+  at(1)
+  await Promise.all([f.ensureAccess(), f.ensureAccess(), f.ensureAccess()])
+  expect(calls.mock.calls.filter(([url]) => typeof url === 'string' && url.endsWith('/auth/token'))).toHaveLength(1)
+  const rotated = await f.vault.read()
+  expect(rotated?.refresh !== first?.refresh).toBe(true)
+  const next = await f.restart()
+  expect(await next.enterprise('read')).toMatchObject({ phase: 'signedIn', name: '林示例' })
+  expect((await f.vault.read())?.refresh !== rotated?.refresh).toBe(true)
+  await next.enterprise('logout')
+  expect(await f.vault.read()).toBeUndefined()
+})
+
+it('never submits an old refresh token again after a lost response', async () => {
+  const at = clock()
+  const f = await fixture()
+  await f.login()
+  const request = globalThis.fetch
+  let sent = 0
+  const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const res = await request(input, init)
+    if (typeof input === 'string' && input.endsWith('/auth/token')) {
+      sent++
+      await res.body?.cancel()
+      throw new Error('Response lost')
+    }
+    return res
+  })
+  onTestFinished(() => { spy.mockRestore() })
+  at(1)
+  await f.ensureAccess()
+  expect(await f.enterprise('read')).toMatchObject({ phase: 'error' })
+  expect(await f.vault.read()).toBeUndefined()
+  expect(await (await f.restart()).enterprise('read')).toEqual({ phase: 'idle' })
+  expect(sent).toBe(1)
+})
+
+it('does not extend the rolling deadline through background token rotation', async () => {
+  const at = clock()
+  const f = await fixture()
+  await f.login()
+  at(29)
+  await f.ensureAccess()
+  expect(await f.enterprise('read')).toMatchObject({ phase: 'signedIn' })
+  at(30)
+  await f.ensureAccess()
+  expect(await f.enterprise('read')).toMatchObject({ phase: 'error', reason: 'invalid' })
+  expect(await f.vault.read()).toBeUndefined()
+})
+
+it('extends the server deadline for online use but never beyond ninety days', async () => {
+  const at = clock()
+  const f = await fixture()
+  await f.login()
+  for (const days of [29, 58, 87, 89]) {
+    at(days)
+    await f.activity()
+    expect(await f.enterprise('read')).toMatchObject({ phase: 'signedIn' })
+  }
+  at(90)
+  await f.ensureAccess()
+  expect(await f.enterprise('read')).toMatchObject({ phase: 'error', reason: 'invalid' })
+})
+
+it.each(['first', 'rotation'])('requires explicit temporary consent after %s storage failure', async (stage) => {
+  const at = clock()
+  const f = await fixture()
+  if (stage === 'rotation') await f.login()
+  const write = vi.spyOn(f.vault, 'save').mockRejectedValue(new Error('Locked'))
+  if (stage === 'first') await f.login()
+  else {
+    at(1)
+    await f.ensureAccess()
+  }
+  expect(await f.enterprise('read')).toEqual({ phase: 'consent' })
+  expect(await f.vault.read()).toBeUndefined()
+  expect(await f.enterprise('temporary')).toMatchObject({ phase: 'signedIn', temporary: true })
+  at(2)
+  await f.ensureAccess()
+  expect(await f.enterprise('read')).toMatchObject({ phase: 'signedIn', temporary: true })
+  expect(write).toHaveBeenCalledOnce()
+  expect(await (await f.restart()).enterprise('read')).toEqual({ phase: 'idle' })
+})
+
+it('completes local sign-out when revocation cannot be confirmed', async () => {
+  const f = await fixture()
+  await f.login()
+  const spy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unavailable'))
+  onTestFinished(() => { spy.mockRestore() })
+  expect(await f.enterprise('logout')).toEqual({ phase: 'error', reason: 'unconfirmed' })
+  expect(await f.vault.read()).toBeUndefined()
+  expect(await (await f.restart()).enterprise('read')).toEqual({ phase: 'idle' })
+})
+
+it('stores only encrypted recovery data and rejects a different issuer or deployment', async () => {
+  const f = await fixture()
+  let protectedValue = ''
+  const provider = {
+    isAsyncEncryptionAvailable: () => Promise.resolve(true),
+    encryptStringAsync(value: string) {
+      protectedValue = value
+      return Promise.resolve(Buffer.from('opaque-test-envelope'))
+    },
+    decryptStringAsync: () => Promise.resolve({ result: protectedValue, shouldReEncrypt: false }),
+  }
+  const vault = createLifyVault(f.profile, provider)
+  await vault.save('mock-001', 'example-refresh')
+  expect(readFileSync(join(f.profile.userData, 'lify-session.bin'), 'utf8')).toBe('opaque-test-envelope')
+  expect(await vault.read()).toEqual({ userId: 'mock-001', refresh: 'example-refresh' })
+  expect(await createLifyVault({ ...f.profile, portal: 'http://127.0.0.1:1' }, provider).read()).toBeUndefined()
+  for (const override of [{ mock: false }, { environment: 'test' as const }]) {
+    await expect(createLifyVault({ ...f.profile, ...override }, provider).read()).rejects.toThrow()
+  }
+  await vault.clear()
+  await expect(createLifyVault(f.profile, undefined).save('mock-001', 'example-refresh')).rejects.toThrow()
+  expect(await vault.read()).toBeUndefined()
+})
+
+it('invalidates a token family on replay and ends desktop access on the next online action', async () => {
+  const at = clock()
+  const f = await fixture()
+  await f.login()
+  const old = await f.vault.read()
+  if (!old) throw new Error('Missing recovery record')
+  at(1)
+  await f.ensureAccess()
+  const replay = await fetch(f.env.LIFY_MOCK_ORIGIN + '/api/lify/auth/token', {
+    method: 'POST',
+    body: new URLSearchParams({ client_id: 'lify-desktop-dev', grant_type: 'refresh_token', refresh_token: old.refresh }),
+  })
+  expect(replay.status).toBe(400)
+  await f.activity()
+  expect(await f.enterprise('read')).toEqual({ phase: 'error', reason: 'denied' })
+  expect(await f.vault.read()).toBeUndefined()
+})
+
+it('does not write delayed encryption output after the storage deadline', async () => {
+  const f = await fixture()
+  const pending = Promise.withResolvers<Buffer>()
+  const vault = createLifyVault(f.profile, {
+    isAsyncEncryptionAvailable: () => Promise.resolve(true),
+    encryptStringAsync: () => pending.promise,
+    decryptStringAsync: vi.fn(),
+  })
+  vi.useFakeTimers()
+  try {
+    const failed = expect(vault.save('mock-001', 'example-refresh')).rejects.toThrow('timed out')
+    await vi.advanceTimersByTimeAsync(15_001)
+    await failed
+    pending.resolve(Buffer.from('late'))
+  } finally {
+    vi.useRealTimers()
+  }
+  expect(await vault.read()).toBeUndefined()
+})
+
+it('never accepts another employee during session recovery', async () => {
+  const f = await fixture()
+  await f.login()
+  const saved = await f.vault.read()
+  if (!saved) throw new Error('Missing recovery record')
+  await f.vault.save('mock-002', saved.refresh)
+  const next = await f.restart()
+  expect(await next.enterprise('read')).toEqual({ phase: 'error', reason: 'invalid' })
+  expect(await f.vault.read()).toBeUndefined()
+})
+
+it('discards the pending identity when temporary access is declined', async () => {
+  const f = await fixture()
+  vi.spyOn(f.vault, 'save').mockRejectedValue(new Error('Unavailable'))
+  await f.login()
+  expect(await f.enterprise('read')).toEqual({ phase: 'consent' })
+  expect(await f.enterprise('logout')).toEqual({ phase: 'idle' })
+  expect(await f.enterprise('temporary')).toEqual({ phase: 'idle' })
+  expect(await f.vault.read()).toBeUndefined()
 })

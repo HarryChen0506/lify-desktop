@@ -5,6 +5,7 @@ import { createServer, type Server } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import type { EnterpriseView, EnterpriseWelcome } from './welcome-api.ts'
+import type { LifyVault } from './lify-vault.ts'
 import type { resolveLifyProfile } from './lify-profile.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -18,7 +19,7 @@ type Failure = Extract<EnterpriseView, { phase: 'error' }>['reason']
 const random = () => randomBytes(32).toString('base64url')
 const tokens = z.object({
   token_type: z.literal('Bearer'), access_token: z.string().min(1), refresh_token: z.string().min(1),
-  expires_in: z.number().int().positive(),
+  expires_in: z.number().int().positive().max(86_400),
 })
 const identity = z.object({
   ok: z.literal(true),
@@ -48,14 +49,25 @@ function registration(profile: Profile) {
 }
 
 interface Attempt {
-  server: Server
+  server?: Server
   abort: AbortController
   deadline: number
   timer: NodeJS.Timeout
-  url: string | undefined
+  url?: string | undefined
+  rotating?: boolean
+}
+
+interface Session {
+  userId: string
+  access: string
+  refresh: string
+  expires: number
+  temporary: boolean
+  display: Extract<EnterpriseView, { phase: 'signedIn' }>
 }
 
 interface Shell {
+  vault: LifyVault
   open(url: string): Promise<void>
   changed(view: EnterpriseView): void
 }
@@ -69,11 +81,23 @@ interface Shell {
 export async function installLifyAccount(profile: Profile, shell: Shell) {
   const ctx = new Context()
   const target = registration(profile)
-  const exchanges = new Set<Promise<void>>()
+  const exchanges = new Set<Promise<unknown>>()
   let active: Attempt | undefined
   let view: EnterpriseView = { phase: 'idle' }
   let disposed = false
+  let session: Session | undefined
+  let rotation: Promise<void> | undefined
+  let ending: Promise<void> | undefined
+  let expiry: NodeJS.Timeout | undefined
+  let lastActivity = 0
+  const lifetime = new AbortController()
+  function forget() {
+    clearTimeout(expiry)
+    session = undefined
+    lastActivity = 0
+  }
   function publish(next: EnterpriseView) {
+    if (disposed) return
     view = next
     shell.changed(next)
   }
@@ -84,13 +108,14 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
     if (!attempt) return
     clearTimeout(attempt.timer)
     attempt.abort.abort()
-    attempt.server.close()
-    attempt.server.closeAllConnections()
+    attempt.server?.close()
+    attempt.server?.closeAllConnections()
   }
 
   function fail(attempt: Attempt, reason: Failure) {
     if (active !== attempt) return
     stop()
+    if (attempt.rotating) forget()
     publish({ phase: 'error', reason })
   }
 
@@ -137,13 +162,18 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
     }
   }
 
-  async function exchange(attempt: Attempt, code: string, redirect: string, verifier: string) {
+  function activate(value: Session) {
+    session = value
+    clearTimeout(expiry)
+    expiry = setTimeout(() => { void ensureAccess() }, Math.max(0, value.expires - Date.now()))
+    publish(value.display)
+  }
+
+  async function exchange(attempt: Attempt, body: URLSearchParams, owner?: string, temporary = false) {
     if (!target) return
-    const { base, client } = target
+    const { base } = target
+    const issued = Date.now()
     try {
-      const body = new URLSearchParams({
-        grant_type: 'authorization_code', client_id: client, code, redirect_uri: redirect, code_verifier: verifier,
-      })
       const grant = tokens.safeParse(await request(attempt, base + '/auth/token', { method: 'POST', body }))
       if (!current(attempt)) return
       if (!grant.success) {
@@ -168,10 +198,147 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
         return
       }
       const { user } = me.data.data
+      if (owner !== undefined && owner !== user.userId) {
+        fail(attempt, 'invalid')
+        return
+      }
       stop()
-      publish({ phase: 'signedIn', name: user.displayName, department: user.departments.find(d => d.isPrimary)?.name ?? '' })
+      const value: Session = {
+        userId: user.userId, access: grant.data.access_token, refresh: grant.data.refresh_token,
+        expires: issued + grant.data.expires_in * 1000, temporary,
+        display: {
+          phase: 'signedIn', ...(temporary ? { temporary: true } : {}),
+          name: user.displayName, department: user.departments.find(d => d.isPrimary)?.name ?? '',
+        },
+      }
+      if (!temporary) {
+        publish({ phase: 'saving' })
+        try {
+          await shell.vault.save(value.userId, value.refresh)
+        } catch {
+          // A failed replacement must not leave an older account recoverable in temporary mode.
+          forget()
+          try {
+            await shell.vault.clear()
+          } catch {
+            publish({ phase: 'error', reason: 'storage' })
+            return
+          }
+          if (disposed) return
+          session = value
+          publish({ phase: 'consent' })
+          return
+        }
+      }
+      if (!disposed) activate(value)
     } catch {
       fail(attempt, 'network')
+    }
+  }
+
+  async function rotate(saved: { userId: string; refresh: string }, temporary: boolean) {
+    if (!target || disposed) return
+    publish({ phase: 'renewing' })
+    clearTimeout(expiry)
+    if (!temporary) {
+      // Consume the local copy before sending, including across crashes and unknown outcomes.
+      try {
+        await shell.vault.clear()
+      } catch {
+        forget()
+        publish({ phase: 'error', reason: 'storage' })
+        return
+      }
+    }
+    if (lifetime.signal.aborted) return
+    const attempt: Attempt = {
+      abort: new AbortController(), rotating: true, deadline: Date.now() + 300_000,
+      timer: setTimeout(() => { fail(attempt, 'timeout') }, 300_000),
+    }
+    active = attempt
+    await exchange(attempt, new URLSearchParams({
+      grant_type: 'refresh_token', client_id: target.client, refresh_token: saved.refresh,
+    }), saved.userId, temporary)
+  }
+
+  function ensureAccess() {
+    if (rotation) return rotation
+    if (!session || disposed || ending || view.phase !== 'signedIn' || session.expires > Date.now()) return Promise.resolve()
+    rotation = rotate(session, session.temporary).finally(() => { rotation = undefined })
+    return rotation
+  }
+
+  async function restore() {
+    if (!target) return
+    try {
+      const saved = await shell.vault.read()
+      if (saved && !disposed) await rotate(saved, false)
+    } catch {
+      publish({ phase: 'error', reason: 'storage' })
+    }
+  }
+
+  async function send(value: Session, path: 'revoke' | 'activity') {
+    if (!target) return false
+    try {
+      const response = await fetch(target.base + '/auth/' + path, {
+        method: 'POST', headers: { Authorization: 'Bearer ' + value.access }, body: new URLSearchParams(),
+        credentials: 'omit', redirect: 'error', signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(15_000)]),
+      })
+      if (!response.ok) {
+        await response.body?.cancel()
+        if (path === 'activity' && (response.status === 401 || response.status === 403)
+          && session === value && signedIn()) {
+          forget()
+          publish({ phase: 'ending' })
+          try {
+            await shell.vault.clear()
+            publish({ phase: 'error', reason: 'denied' })
+          } catch {
+            publish({ phase: 'error', reason: 'storage' })
+          }
+        }
+        return false
+      }
+      return z.object({ ok: z.literal(true) }).safeParse(await response.json()).success
+    } catch {
+      return false
+    }
+  }
+
+  async function signOut() {
+    if (rotation) await rotation
+    const value = session
+    forget()
+    publish({ phase: 'ending' })
+    let cleared = true
+    try {
+      await shell.vault.clear()
+    } catch {
+      cleared = false
+    }
+    const revoked = value && await send(value, 'revoke')
+    if (!cleared) publish({ phase: 'error', reason: 'storage' })
+    else if (!revoked) publish({ phase: 'error', reason: 'unconfirmed' })
+    else publish({ phase: 'idle' })
+  }
+
+  function signedIn() {
+    return !disposed && !ending && view.phase === 'signedIn'
+  }
+
+  async function activity() {
+    if (!signedIn() || Date.now() - lastActivity < 60_000) return
+    lastActivity = Date.now()
+    await ensureAccess()
+    if (session && signedIn()) {
+      const work = send(session, 'activity')
+      exchanges.add(work)
+      try {
+        await work
+      } finally {
+        exchanges.delete(work)
+      }
     }
   }
 
@@ -183,7 +350,7 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
   }
 
   function start() {
-    if (active || view.phase === 'signedIn') return
+    if (active || ending || rotation || (view.phase !== 'idle' && view.phase !== 'error')) return
     if (!target) {
       publish({ phase: 'error', reason: 'configuration' })
       return
@@ -250,7 +417,9 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
           return
         }
         publish({ phase: 'checking' })
-        const work = exchange(attempt, code, redirect, verifier)
+        const work = exchange(attempt, new URLSearchParams({
+          grant_type: 'authorization_code', client_id: target.client, code, redirect_uri: redirect, code_verifier: verifier,
+        }))
         exchanges.add(work)
         void work.finally(() => { exchanges.delete(work) })
       })
@@ -264,15 +433,25 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
     })
   }
 
-  const enterprise: EnterpriseWelcome['enterprise'] = (action) => {
+  const enterprise: EnterpriseWelcome['enterprise'] = async (action) => {
+    await recovery
     if (disposed) throw new Error('Lify: login window closed')
     if (action === 'start') start()
     if (action === 'reopen' && active) open(active)
-    if ((action === 'cancel' && active) || (action === 'switch' && view.phase === 'signedIn')) {
+    if (action === 'cancel' && active && !active.rotating) {
       stop()
       publish({ phase: 'idle' })
     }
-    return Promise.resolve(view)
+    if (action === 'temporary' && session && view.phase === 'consent') {
+      session.temporary = true
+      session.display = { ...session.display, temporary: true }
+      activate(session)
+    }
+    if ((action === 'switch' || action === 'logout') && session) {
+      ending ??= signOut().finally(() => { ending = undefined })
+      await ending
+    }
+    return view
   }
   await ctx.plugin({
     name: 'lify-desktop-account',
@@ -280,10 +459,13 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
       owner.provide('lifyAccount', { enterprise })
       owner.effect(() => async () => {
         disposed = true
+        lifetime.abort()
         stop()
-        await Promise.all(exchanges)
+        forget()
+        await Promise.all([...exchanges, rotation, ending, recovery])
       })
     },
   })
-  return { enterprise: ctx.lifyAccount.enterprise, dispose: () => ctx.fiber.dispose() }
+  const recovery = restore()
+  return { enterprise: ctx.lifyAccount.enterprise, ensureAccess, activity, dispose: () => ctx.fiber.dispose() }
 }

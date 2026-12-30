@@ -1,5 +1,5 @@
 /** Exercise the built macOS shell and sandboxed welcome bridge using a private browser window. */
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -21,12 +21,19 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     writeDesktopLocaleCache(directory, language)
     const executablePath: unknown = createRequire(import.meta.url)('electron')
     if (typeof executablePath !== 'string') throw new Error('Missing Electron executable')
-    const app = await _electron.launch({
-      executablePath, args: [root], timeout: 15_000,
-      env: {
-        HOME: home, CFFIXED_USER_HOME: home, LIFY_ENV: 'dev', LIFY_MOCK_AUTH: '1', LIFY_MOCK_ORIGIN: portal.origin,
-      },
+    // Keep macOS Keychain available while isolating Electron's profile selection.
+    for (const name of ['renderer', 'lib']) symlinkSync(join(root, name), join(home, name), 'dir')
+    writeFileSync(join(home, 'package.json'), JSON.stringify({ name: 'lify-login-test', main: 'entry.mjs' }))
+    writeFileSync(join(home, 'entry.mjs'), [
+      "import { app } from 'electron'",
+      "app.setPath('home', app.getAppPath())",
+      "await import('./lib/main.js')",
+    ].join('\n'))
+    const launch = () => _electron.launch({
+      executablePath, args: [home], timeout: 15_000,
+      env: { LIFY_ENV: 'dev', LIFY_MOCK_AUTH: '1', LIFY_MOCK_ORIGIN: portal.origin },
     })
+    let app = await launch()
     onTestFinished(() => app.close())
     const page = await app.firstWindow()
     await page.waitForLoadState('load')
@@ -40,6 +47,9 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
         await browser.loadURL(url)
       }
     }, portal.origin)
+    if (language === 'en') {
+      await app.evaluate(({ safeStorage }) => { safeStorage.isAsyncEncryptionAvailable = () => Promise.resolve(false) })
+    }
     const buttons = page.locator('button')
     await page.getByRole('button', { name: language === 'en' ? 'Sign in with work account' : '登录企业账号' }).waitFor()
     expect(await buttons.count()).toBe(1)
@@ -60,10 +70,28 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     await full.close()
     const browser = await authorize()
     await browser.locator('[value=engineer]').click()
-    await page.getByText(/林示例/).waitFor()
+    const recovery = join(directory, 'lify-session.bin')
+    if (language === 'en') {
+      await page.getByText('Secure storage unavailable').waitFor()
+      expect(await page.getByText(/林示例/).count()).toBe(0)
+      await page.getByRole('button', { name: 'Continue online only' }).click()
+      await page.getByText('Signed in temporarily').waitFor()
+    }
+    await page.getByText(/林示例/).waitFor({ timeout: 30_000 })
     await browser.close()
-    await page.locator('button.secondary').click()
-    await page.locator('button.primary').waitFor()
+    expect(existsSync(recovery)).toBe(language === 'zh-CN')
+    await app.close()
+    app = await launch()
+    const restored = await app.firstWindow({ timeout: 15_000 })
+    restored.setDefaultTimeout(5000)
+    if (language === 'zh-CN') {
+      await restored.getByText(/林示例/).waitFor()
+      await restored.getByRole('button', { name: '退出登录' }).click()
+      await restored.getByRole('button', { name: '登录企业账号' }).waitFor()
+    } else {
+      await restored.getByRole('button', { name: 'Sign in with work account' }).waitFor()
+    }
+    expect(existsSync(recovery)).toBe(false)
     expect(existsSync(join(home, '.lify-mock', 'harness-home'))).toBe(false)
   },
 )

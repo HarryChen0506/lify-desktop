@@ -3,6 +3,12 @@ import { useEffect, useRef, useState } from 'react'
 import type { EnterpriseView, EnterpriseWelcome } from '../welcome-api.ts'
 
 const zh = {
+  saving: '正在安全保存登录信息…', renewing: '正在验证会话…', ending: '正在退出…',
+  consent: '无法安全保存登录信息', prompt: '仅支持在线使用，关闭应用后需重新登录。',
+  temporary: '仅本次在线使用', temporaryTitle: '已临时登录', logout: '退出登录',
+  storage: '无法读取或清除本机登录信息。请检查系统安全存储与目录权限。',
+  unconfirmed: '本机已退出，无法确认远端撤销。请在企业门户检查此设备。',
+
   mock: '模拟登录', idle: '欢迎使用 Lify', hint: '请在浏览器中确认企业账号',
   start: '登录企业账号', opening: '正在打开浏览器…', waiting: '请在浏览器中确认登录',
   wait: '请在 5 分钟内完成授权', checking: '正在验证账号和权限…', reopen: '重新打开浏览器',
@@ -15,6 +21,12 @@ const zh = {
   invalid: '无法验证登录结果，请重新授权。', network: '无法完成验证，请检查企业网络后重新登录。',
 }
 const en: Record<keyof typeof zh, string> = {
+  saving: 'Saving sign-in securely…', renewing: 'Checking your session…', ending: 'Signing out…',
+  consent: 'Secure storage unavailable', prompt: 'Continue online only until you close the app. You will need to sign in again.',
+  temporary: 'Continue online only', temporaryTitle: 'Signed in temporarily', logout: 'Sign out',
+  storage: 'Could not read or clear local sign-in data. Check secure storage and folder permissions.',
+  unconfirmed: 'Signed out locally. Check this device in the company portal to confirm remote sign-out.',
+
   mock: 'Mock sign-in', idle: 'Welcome to Lify', hint: 'Confirm your work account in your browser.',
   start: 'Sign in with work account', opening: 'Opening your browser…', waiting: 'Confirm sign-in in your browser',
   wait: 'Complete sign-in within 5 minutes.', checking: 'Verifying your account and permissions…',
@@ -34,7 +46,7 @@ const en: Record<keyof typeof zh, string> = {
  */
 export function EnterprisePage({ api }: { api: EnterpriseWelcome }) {
   const m = api.id === 'zh-CN' ? zh : en
-  const [view, setView] = useState<EnterpriseView>({ phase: 'idle' })
+  const [view, setView] = useState<EnterpriseView>({ phase: 'renewing' })
   const actions = useRef<HTMLDivElement>(null)
   useEffect(() => {
     document.documentElement.lang = api.id
@@ -53,6 +65,7 @@ export function EnterprisePage({ api }: { api: EnterpriseWelcome }) {
   const { phase } = view
   const busy = phase === 'opening' || phase === 'checking' || phase === 'waiting'
   let detail = ''
+  if (phase === 'consent') detail = m.prompt
   if (phase === 'idle') detail = m.hint
   if (phase === 'waiting') detail = m.wait
   if (phase === 'error') detail = m[view.reason]
@@ -62,7 +75,7 @@ export function EnterprisePage({ api }: { api: EnterpriseWelcome }) {
     <main className="welcome" aria-labelledby="auth-status">
       <img className="brand" src="assets/welcome-brand.svg" alt={api.messages.welcomeBrand} width="112" height="40" />
       <section id="auth-page" className="key-heading enterprise-status" aria-live="polite">
-        <h1 id="auth-status">{m[phase]}</h1>
+        <h1 id="auth-status">{phase === 'signedIn' && view.temporary ? m.temporaryTitle : m[phase]}</h1>
         {detail && <p>{detail}</p>}
       </section>
       <div className="actions" ref={actions}>
@@ -71,6 +84,11 @@ export function EnterprisePage({ api }: { api: EnterpriseWelcome }) {
         </button>}
         {phase === 'waiting' && <button className="primary" onClick={() => { run('reopen') }}>{m.reopen}</button>}
         {busy && <button className="secondary" onClick={() => { run('cancel') }}>{m.cancel}</button>}
+        {phase === 'consent' && <>
+          <button className="primary" onClick={() => { run('temporary') }}>{m.temporary}</button>
+          <button className="secondary" onClick={() => { run('logout') }}>{m.cancel}</button>
+        </>}
+        {phase === 'signedIn' && <button className="primary" onClick={() => { run('logout') }}>{m.logout}</button>}
         {phase === 'signedIn' && <button className="secondary" onClick={() => { run('switch') }}>{m.switch}</button>}
       </div>
     </main>

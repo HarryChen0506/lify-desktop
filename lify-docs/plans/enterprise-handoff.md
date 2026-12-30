@@ -1,6 +1,6 @@
 # Lify 企业版开发交接 · 2026-12-30
 
-分支 `feature/enterprise-login`。已完成[环境隔离及桌面热更新](../engineering/development.md#构建与启动)。第 3.2 步已提交模拟服务及接口样例。第 3.3 步已在 macOS 验证桌面模拟登录，真实 Portal 及工作区未接入。Windows 只做了此前的本地预检。
+分支 `feature/enterprise-login`。已完成[环境隔离及桌面热更新](../engineering/development.md#构建与启动)。第 3.3 步已提交登录插件和欢迎页。第 3.4 步已在 macOS 验证模拟会话及安全存储，真实 Portal 及工作区未接入。Windows 只做了此前的本地预检。
 
 ## 新会话从这里开始
 
@@ -9,6 +9,8 @@
 3. 本机三套入口在 Git 忽略的 `apps/desktop/.lify/portals.json`，API 为同源 `/api`。同目录的 `*.draft.json` 缺少正式配置，不能直接出包。不要将真实地址、配置摘要、凭证或验收产物提交到仓库。
 
 ## 已验证和未验证
+
+- **会话及安全存储**　macOS Electron 在临时应用目录下通过系统安全存储完成登录、重启恢复及退出。模拟不可用时须确认临时在线，重启不恢复。回环测试覆盖并发刷新、轮换重放、结果未知、存储故障、跨账号拒绝、退出撤销失败及 30 天与 90 天期限。复验重启请保持同一模拟 Portal 运行，见[本地开发指南](../engineering/development.md#企业登录开发准备)。
 
 - **登录插件**　macOS 已核对系统浏览器请求本机模拟授权页。中英文 Electron 端到端测试用独立浏览器窗口完成取消、设备满额、重试、确认和返回切换入口。插件测试覆盖两名员工、错误状态、重复换票防护、超时、关闭、跨环境配置及迟到响应。未使用真实账号或模型。
 
@@ -21,7 +23,7 @@
 
 ## 接下来
 
-1. 从[第 3.4 步](enterprise-plan.md#桌面客户端与模拟服务)开始。先读[账号方案](../design/enterprise-account.md)、[模拟接口](../design/enterprise-api.md#本地模拟样例)和[开发入口](../engineering/development.md#企业登录开发准备)。`src/main.ts` 在加载工作区前装配 `src/lify-account.ts`，当前换票后仅验证资料及配置并显示姓名、主部门，不持久化令牌。下一步实现安全存储、临时在线、刷新轮换及撤销，扩充模拟服务，保留模拟账号与真实目录隔离。
+1. 从[第 3.5 步](enterprise-plan.md#桌面客户端与模拟服务)开始。先读[账号方案](../design/enterprise-account.md)、[模拟接口](../design/enterprise-api.md#本地模拟样例)和[环境方案](../design/environments.md)。主进程装配见 `src/main.ts`，会话和加密存储见 `src/lify-account.ts` 与 `src/lify-vault.ts`，模拟签发见 `scripts/lify-mock/grants.ts`。下一步补充配置签名、离线凭证、时钟回拨保护、前后台校验及重连撤权。临时登录禁止离线和持久化。工作区仍待 4.1。
 2. 完成 Lify 模拟验收后，另行安排 Portal。当前不修改 `agent-portal` 或 `agent-works`，不复用旧 Web 子系统。真实账号、模型联调与试点在两端完成且[传输保护](../design/environments.md#ip-直连与登录保护)通过后进行。普通 HTTP 仅用于受控测试身份和虚构数据。
 3. Windows 仍暂缓，不启动虚拟机。获准使用 Windows 主机后，先读[Windows 打包与签名说明](../../apps/desktop/windows-signing/README.md)，核对工具链及测试清单。x64 依次运行 `pnpm --dir apps/desktop run check:package win-x64 --unsigned` 和 `pnpm --dir apps/desktop run package:win:x64:unsigned`，ARM64 使用对应架构。复验并装、快捷方式、卸载注册、会话隔离、升级和回退，正式签名包另验。
 

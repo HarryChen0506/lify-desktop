@@ -56,23 +56,60 @@ function authorize(params: URLSearchParams, decision: URLSearchParams | undefine
   return { status: 303, location: redirect + '?' + result.toString() }
 }
 
+const day = 86_400_000
+interface Session {
+  employee: Employee
+  absolute: number
+  rolling: number
+  revoked: boolean
+  refresh: string
+  access: string
+  expires: number
+}
+
 /** Isolated runtime state for one simulated dev issuer. */
 export class MockGrants {
   private readonly grants = new Map<string, Grant>()
-  private readonly sessions = new Map<string, { employee: Employee; expires: number; revoked: boolean }>()
+  private readonly sessions = new Map<string, Session>()
+  private readonly refreshes = new Map<string, Session>()
+
+  private issue(session: Session) {
+    const access = opaque()
+    const refresh = opaque()
+    const expiresIn = 7200
+    if (session.access) this.sessions.delete(session.access)
+    session.access = digest(access)
+    session.refresh = digest(refresh)
+    session.expires = Date.now() + expiresIn * 1000
+    this.sessions.set(session.access, session)
+    this.refreshes.set(session.refresh, session)
+    return { status: 200, body: { token_type: 'Bearer', access_token: access, expires_in: expiresIn, refresh_token: refresh } }
+  }
 
   private exchange(form: URLSearchParams) {
-    if (field(form, 'grant_type') !== 'authorization_code' || field(form, 'client_id') !== client) return invalid
+    if (field(form, 'client_id') !== client) return invalid
+    if (field(form, 'grant_type') === 'refresh_token') {
+      const key = digest(field(form, 'refresh_token'))
+      const session = this.refreshes.get(key)
+      if (!session || session.revoked || session.rolling <= Date.now()) return invalidGrant
+      if (key !== session.refresh) {
+        session.revoked = true
+        return invalidGrant
+      }
+      return this.issue(session)
+    }
+    if (field(form, 'grant_type') !== 'authorization_code') return invalid
     const key = digest(field(form, 'code'))
     const grant = this.grants.get(key)
     const verifier = field(form, 'code_verifier')
     if (!grant || grant.redirect !== field(form, 'redirect_uri') || !/^[\w.~-]{43,128}$/.test(verifier)
       || digest(verifier) !== grant.challenge) return invalidGrant
     this.grants.delete(key)
-    const access = opaque()
-    const expiresIn = 7200
-    this.sessions.set(digest(access), { employee: grant.employee, expires: Date.now() + expiresIn * 1000, revoked: false })
-    return { status: 200, body: { token_type: 'Bearer', access_token: access, expires_in: expiresIn, refresh_token: opaque() } }
+    const now = Date.now()
+    return this.issue({
+      employee: grant.employee, absolute: now + 90 * day, rolling: now + 30 * day,
+      revoked: false, refresh: '', access: '', expires: 0,
+    })
   }
 
   /** Dispatch a parsed request without making outbound calls.
@@ -98,7 +135,12 @@ export class MockGrants {
       return { status: 200, body: { ok: true } }
     }
     if (session.revoked) return failure(401, 'SESSION_REVOKED')
+    if (session.rolling <= Date.now()) return failure(401, 'SESSION_EXPIRED')
     if (session.expires <= Date.now()) return failure(401, 'ACCESS_TOKEN_EXPIRED')
+    if (form && path === '/api/lify/auth/activity') {
+      session.rolling = Math.min(session.absolute, Date.now() + 30 * day)
+      return { status: 200, body: { ok: true } }
+    }
     if (form) return failure(404, 'NOT_FOUND')
     const profile = employees[session.employee]
     const success = (data: object) => ({ status: 200, body: { ok: true, data } })

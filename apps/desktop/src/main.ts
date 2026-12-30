@@ -22,6 +22,7 @@ import {
   ipcMain,
   Menu,
   powerMonitor,
+  safeStorage,
   nativeImage,
   nativeTheme,
   protocol,
@@ -53,6 +54,7 @@ import { CREDENTIALS_RESET_ARGUMENT, DesktopFatalRecovery, relaunchArguments } f
 import { pruneCrashReports, RendererConsoleTail, writeCrashReport, type CrashReportSource } from './crash-report.ts'
 import { OperationJournal } from './operation-journal.ts'
 import { runOperationReportJob, type OperationReportJobResult } from './operation-report-job.ts'
+import { createLifyVault } from './lify-vault.ts'
 import { installLifyAccount } from './lify-account.ts'
 import { openWelcomeWindow } from './welcome-window.ts'
 import { WELCOME_IPC, needsWelcome, type WelcomeNotice } from './welcome-api.ts'
@@ -501,12 +503,21 @@ async function main(): Promise<void> {
       welcome.show()
       welcome.focus()
     }
+    let awaitingBrowser = false
+    const supported = process.platform === 'darwin' || process.platform === 'win32'
     const account = await installLifyAccount(lify, {
-      open: url => shell.openExternal(url),
+      vault: createLifyVault(lify, supported ? safeStorage : undefined),
+      open(url) {
+        awaitingBrowser = true
+        return shell.openExternal(url)
+      },
       changed(view) {
         if (!welcome || welcome.isDestroyed()) return
         welcome.webContents.send(WELCOME_IPC.enterpriseState, view)
-        if (view.phase === 'signedIn' || view.phase === 'error' || view.phase === 'idle') focus()
+        if (awaitingBrowser && (view.phase === 'consent' || view.phase === 'signedIn' || view.phase === 'error' || view.phase === 'idle')) {
+          awaitingBrowser = false
+          focus()
+        }
       },
     })
     try {
@@ -515,6 +526,12 @@ async function main(): Promise<void> {
       await account.dispose()
       throw error
     }
+    welcome.webContents.on('before-input-event', (_event, input) => {
+      if (input.type === 'keyDown' && !input.isAutoRepeat) void account.activity()
+    })
+    welcome.webContents.on('before-mouse-event', (_event, input) => {
+      if (input.type === 'mouseDown') void account.activity()
+    })
     focusPrimaryWindow = focus
     app.on('activate', focus)
     welcome.once('closed', () => {

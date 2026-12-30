@@ -81,14 +81,14 @@ export function needsWelcome(authentication: WelcomeAuthentication): boolean {
 
 /** Only presentation data may leave the enterprise account plugin. */
 export type EnterpriseView =
-  | { phase: 'idle' | 'opening' | 'waiting' | 'checking' }
-  | { phase: 'error'; reason: 'configuration' | 'browser' | 'listener' | 'timeout' | 'denied' | 'full' | 'invalid' | 'network' }
-  | { phase: 'signedIn'; name: string; department: string }
+  | { phase: 'idle' | 'opening' | 'waiting' | 'checking' | 'renewing' | 'saving' | 'consent' | 'ending' }
+  | { phase: 'error'; reason: 'configuration' | 'browser' | 'listener' | 'timeout' | 'denied' | 'full' | 'invalid' | 'network' | 'storage' | 'unconfirmed' }
+  | { phase: 'signedIn'; name: string; department: string; temporary?: boolean }
 
 /** Isolated enterprise welcome bridge. */
 export interface EnterpriseWelcome extends DesktopLocale {
   /** @param action - User intent or initial state request. @returns Current presentation state. */
-  enterprise(action: 'read' | 'start' | 'reopen' | 'cancel' | 'switch'): Promise<EnterpriseView>
+  enterprise(action: 'read' | 'start' | 'reopen' | 'cancel' | 'switch' | 'logout' | 'temporary'): Promise<EnterpriseView>
   /** @param receive - Display state subscriber. @returns Unsubscribe function. */
   subscribe(receive: (view: EnterpriseView) => void): () => void
   mock: boolean

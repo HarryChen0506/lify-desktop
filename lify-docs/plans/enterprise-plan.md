@@ -1,6 +1,6 @@
 # Lify 企业版分期开发计划
 
-**第 3.3 步已接入登录插件和欢迎页，下一项是 3.4 会话及安全存储。** [本地模拟登录](../engineering/development.md#企业登录开发准备)已验证身份展示，尚未启动账号工作区。完成桌面端模拟验收后再单独开发 Portal，最后真实联调。参见[44 项决策与任务映射](enterprise-decisions.md)、[交接及本机证据](enterprise-handoff.md)。
+**第 3.4 步已在 macOS 验证会话及安全存储，下一项是 3.5 离线授权与配置。** [本地模拟登录](../engineering/development.md#企业登录开发准备)支持在线恢复、临时登录与退出，尚未启动账号工作区。完成桌面端模拟验收后再单独开发 Portal，最后真实联调。参见[44 项决策与任务映射](enterprise-decisions.md)、[交接及本机证据](enterprise-handoff.md)。
 
 ## 当前进度与下一步
 

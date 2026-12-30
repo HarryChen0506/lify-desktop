@@ -50,11 +50,13 @@
 | `GET /auth/authorize`，参数见[浏览器与 Host](#浏览器与-host) | 在浏览器选择林示例（研发部及项目组）或陈示例（项目组、可管理）。模拟页向原地址提交表单，成功以 303 返回原 `state` 和随机 `code`。 |
 | 同页选择取消、拒绝或设备已满 | 303 返回原 `state` 和 `error=access_denied`。取消无附加码，后两者分别带 `error_code=LIFY_ACCESS_DENIED`、`error_code=DEVICE_LIMIT_EXCEEDED`。无效回调直接返回 400。 |
 | `POST /auth/token`，表单见上文 | 成功返回 `{"token_type":"Bearer","access_token":"<access>","expires_in":7200,"refresh_token":"<refresh>"}`。授权码过期、重复或 PKCE 不匹配返回 400 和 `{"error":"invalid_grant"}`。 |
+| `POST /auth/token`，刷新表单 | 使用同一客户端和当前刷新令牌轮换两枚令牌。重放已用刷新令牌会撤销该会话。超期、已撤销或重放返回 `invalid_grant`。 |
 | `GET /auth/me`、`GET /client/config` | 下列业务请求均带 `Authorization: Bearer <access>`。成功时 `data` 分别取样例里的员工和配置。模型列表为空。 |
 | `GET /auth/session` | 林示例的响应为 `{"ok":true,"data":{"userId":"mock-001","canUseLify":true,"configVersion":1,"offlineCredentialRequired":false}}`。 |
+| `POST /auth/activity`，空表单 | 验证当前访问令牌，按服务端时间延长滚动期限，最多到首次授权后 90 天。返回 `{"ok":true}`。查询、启动及令牌轮换都不续期。 |
 | `POST /auth/revoke`，空请求体 | 重复撤销返回 `{"ok":true}`。随后查询返回 401 和 `{"ok":false,"message":"Mock request refused","requestId":"<id>","details":{"code":"SESSION_REVOKED"}}`，编号与响应头一致。 |
 
-授权页的选择表单仅供本地模拟。设备满额只演示拒绝，尚未实现设备替换。刷新令牌仅占位，配置尚未签名，不能据此开放离线使用。真实设备事务、刷新及签名仍需后续验证。
+授权页的选择表单仅供本地模拟。设备满额只演示拒绝，尚未实现设备替换。刷新和活动信号仅通过内存服务验收，配置尚未签名，不能据此开放离线使用。真实设备事务、刷新及签名仍需后续验证。
 
 ## 错误与重试
 

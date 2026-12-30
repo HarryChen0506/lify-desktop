@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util'
 import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
 import type { DesktopRelease } from '../src/release.ts'
 import { developmentRuntimeDirectory, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
+import { resolveLifyProfile } from '../src/lify-profile.ts'
 import { resolveLifyDevelopment } from './lify-development.ts'
 import { prepareDevelopmentProject } from './development-project.ts'
 import { prepareDevelopmentApp } from './development-app.ts'
@@ -116,14 +117,17 @@ async function main(): Promise<void> {
   if (process.env.LIFY_MOCK_AUTH !== undefined) {
     const { runMockPortal, startMockPortal } = await import('./lify-mock/portal.ts')
     if (!values.watch) return runMockPortal(process.env)
-    const portal = await startMockPortal(process.env)
+    const attached = process.env.LIFY_MOCK_ORIGIN
+    const env = { ...process.env, LIFY_ENV: process.env.LIFY_ENV ?? 'dev' }
+    if (attached !== undefined) resolveLifyProfile(false, {}, env, homedir())
+    const portal = attached === undefined ? await startMockPortal(env) : undefined
     try {
       await runPackageScript('build', APP_ROOT)
       const electron: unknown = createRequire(import.meta.url)('electron')
       if (typeof electron !== 'string') throw new Error('Lify: Electron is unavailable')
-      await run(electron, [APP_ROOT], APP_ROOT, { ...process.env, LIFY_ENV: 'dev', LIFY_MOCK_ORIGIN: portal.origin })
+      await run(electron, [APP_ROOT], APP_ROOT, { ...env, LIFY_MOCK_ORIGIN: portal?.origin ?? attached })
     } finally {
-      await portal.close()
+      await portal?.close()
     }
     return
   }
