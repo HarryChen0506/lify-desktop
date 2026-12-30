@@ -204,6 +204,16 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
     await workspace.getByRole('button', { name: 'Account menu' }).press('Enter')
     await workspace.getByRole('menuitem', { name }).press('Enter')
   }
+  const baseline = await state()
+  const feedback = async () => z.object({
+    posts: z.number(),
+    entries: z.array(z.object({
+      id: z.uuid(), requestId: z.uuid().nullable(), attachments: z.array(z.string()),
+      environment: z.string(), platform: z.string(), arch: z.string(), version: z.string(),
+      status: z.string(), revision: z.number(),
+    })),
+  }).parse(await request('feedback'))
+  expect(await feedback()).toEqual({ posts: 0, entries: [] })
   await menu('Feedback')
   const details = page.getByRole('textbox', { name: 'Feedback details' })
   await details.fill('Synthetic feedback')
@@ -222,11 +232,55 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
   } })
   expect(await state()).toMatchObject({ grants: 0, searches: 0, calls: calls.map(call => call.source) })
   await page.getByRole('button', { name: 'Feedback' }).click()
-  expect(await page.getByRole('checkbox', { name: /redacted diagnostics/ }).isChecked()).toBe(false)
-  await page.getByRole('button', { name: 'Submit feedback' }).click()
-  await page.getByText(/Submission rejected/).waitFor()
-  expect(await details.inputValue()).toBe('Synthetic feedback')
-  await page.getByRole('button', { name: 'Back to account' }).click()
+  const attach = page.getByRole('checkbox', { name: /redacted diagnostics/ })
+  const submit = page.getByRole('button', { name: 'Submit feedback' })
+  const reference = page.getByRole('textbox', { name: /Request ID/ })
+  const picker = page.locator('input[type=file]')
+  const remove = page.getByRole('button', { name: /Remove screenshot/ })
+  const back = page.getByRole('button', { name: 'Back to account' })
+  const image = { name: 'demo.png', mimeType: 'image/png',
+    buffer: await page.getByRole('heading', { name: 'Feedback' }).screenshot() }
+  const problem = randomUUID()
+  const receipts = new Set<string>()
+  for (const files of [[], ['screenshot'], ['diagnostics'], ['diagnostics', 'screenshot']]) {
+    if (receipts.size) {
+      await menu('Feedback')
+      await details.waitFor()
+      expect(await details.inputValue()).toBe('')
+      expect(await reference.inputValue()).toBe('')
+      expect(await remove.count()).toBe(0)
+      await details.fill('Synthetic feedback ' + files.join(' '))
+    }
+    expect(await attach.isChecked()).toBe(false)
+    if (files.includes('diagnostics')) {
+      await page.getByRole('button', { name: /About Lify/ }).click()
+      await page.getByRole('button', { name: 'Check connection' }).click()
+      await page.getByRole('button', { name: 'Check again' }).waitFor()
+      await page.getByRole('button', { name: 'Feedback' }).click()
+      await attach.check()
+      await page.getByRole('button', { name: /About Lify/ }).click()
+      await page.getByRole('button', { name: 'Check again' }).click()
+      await page.getByRole('button', { name: 'Feedback' }).click()
+      expect(await attach.isChecked()).toBe(false)
+      await attach.check()
+    }
+    await picker.setInputFiles(image)
+    if (!files.includes('screenshot')) await remove.click()
+    if (files.length === 2) await reference.fill(problem)
+    await submit.click()
+    const id = z.uuid().parse(await page.getByRole('status').filter({ hasText: 'Submitted with reference' })
+      .locator('strong').textContent())
+    receipts.add(id)
+    const result = await feedback()
+    expect(result.posts).toBe(receipts.size)
+    expect(result.entries).toHaveLength(receipts.size)
+    expect(result.entries.find(entry => entry.id === id)).toMatchObject({
+      attachments: files, requestId: files.length === 2 ? problem : null, status: 'pending', revision: 1,
+      environment: 'dev', platform: process.platform, arch: process.arch, version: JSON.parse(report).version,
+    })
+    await back.click()
+  }
+  expect(await state()).toEqual(baseline)
   await menu('Settings')
   await workspace.getByText('joint0@example.invalid').waitFor()
   expect(await workspace.getByText(/Lify administration|Top up|Account balance/).count()).toBe(0)
