@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 import { preflight } from '../scripts/lify-preflight.ts'
+import { localProfiles } from '../scripts/lify-local.ts'
 import { verifyLifyPackage } from '../scripts/verify-lify-package.ts'
 import { createElectronBuilderConfig } from '../scripts/electron-builder-config.mjs'
 import { lifyIdentities, loadLifyDeployment, parseLifyManifest, type LifyEnvironment } from '../src/lify-environment.ts'
@@ -241,4 +242,24 @@ it('checks the rehearsal registry offline and keeps Portal credentials out of De
   env.LIFY_PORTALS = join(home, 'portals.json')
   expect(check({ ...manifest, verificationKey, revision: value.revision, clientId: value.clientId, audience: value.audience }))
     .toBe('failed:rehearsal-manifest')
+})
+
+it('reserves private Desktop and Chrome profiles for the approved local proxy only', () => {
+  const { env, home, manifest } = fixture('dev')
+  const portal = 'http://127.0.0.1:39160'
+  const verificationKey = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'der' }).toString('base64')
+  const value = { ...manifest, portal, issuer: portal, api: portal + '/api', verificationKey,
+    revision: 'rehearsal-' + randomUUID(), clientId: 'lify-desktop-dev', audience: 'lify-api-dev' }
+  const path = join(home, 'desktop')
+  const source = env.LIFY_CONFIG!
+  writeFileSync(source, JSON.stringify(value))
+  const result = localProfiles(path, pin(value), source)
+  expect(result.browser).toBe(join(path, 'chrome'))
+  expect(result.env.HOME).toBe(join(path, 'home'))
+  expect(localProfiles(path, pin(value))).toEqual(result)
+  expect(() => localProfiles(path, pin(value), source)).toThrow()
+  expect(() => localProfiles(path, pin(manifest))).toThrow()
+  const daily = { ...value, portal: manifest.portal, issuer: manifest.portal, api: manifest.api }
+  writeFileSync(source, JSON.stringify(daily))
+  expect(() => localProfiles(join(home, 'other'), pin(daily), source)).toThrow()
 })

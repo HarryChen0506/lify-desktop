@@ -120,6 +120,19 @@ node apps/desktop/scripts/lify-preflight.ts --rehearsal
 
 日常开发仍使用 `pnpm run dev`。演练变量只在专用终端中使用。预检不会启动桌面、创建工作区、访问 Portal 或证明现场网络可用。独立工具使用 `lify61e_test`，与[联合复验](#联合复验)的自动夹具分开。结束后按 Portal 手册清理批次，移除本机临时清单和变量，保留原有用户数据。
 
+### 6.1-F 本机环境核验
+
+方案 A 在 macOS 回环地址运行。F5 先记录日常 Portal 的监听进程、配置文件摘要和 Desktop 目录状态。F6 至 F9 按 Portal 仓库的 `docs/lify-desktop.md` 中「6.1-F 本机环境核验」启动独立环境。日常开发仍用 `pnpm run dev`，不要向日常终端导入验收配置。
+
+F10 在独立终端设置 `RUN` 为本批次私有目录。核对 `batch/dev.json` 的 dev 注册、批次、公钥、入口和签发方。两处地址均为 `http://127.0.0.1:39160`，API 追加 `/api`。按[清单审核步骤](../engineering/development.md#企业版环境配置与打包)单独设置 `LIFY_DEV_SHA256`。首次准备复制公开清单并创建私有目录，复核时省略源文件。
+
+```sh
+node apps/desktop/scripts/lify-local.ts "$RUN/desktop" "$RUN/batch/dev.json"
+node apps/desktop/scripts/lify-local.ts "$RUN/desktop"
+```
+
+两次都应输出 `ok:desktop-local`。后续获准启动时，Electron 在加载主进程前将 home 指向 `desktop/home`，Chrome 使用独立的 `desktop/chrome` 用户目录。这里只核验配置和目录，不启动客户端。对照 F5 基线，记录迁移数、虚构数据数量、健康检查及模拟调用计数。该记录只覆盖本机就绪状态，登录与业务验收、测试内网及 Windows 仍待单独确认。
+
 ### 开发内网现场复核
 
 现场使用专用测试身份、隔离数据库、Portal 主机上的回环模拟供应商及受控模拟搜索。禁止将本机联合夹具、故障注入接口或清库逻辑暴露到内网。跨主机时桌面访问的搜索地址须从终端可达，不能沿用 Portal 主机的回环地址。
