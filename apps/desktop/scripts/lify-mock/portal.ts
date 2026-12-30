@@ -20,19 +20,23 @@ async function handle(request: IncomingMessage, response: ServerResponse, origin
     return response.writeHead(403).end()
   }
   if (url.pathname === '/api/lify/v1/chat/completions') return gateway(request, response, grants, id, usage)
+  if (url.pathname === '/healthz' && grants.controls.search && request.method === 'GET') {
+    return response.writeHead(grants.controls.failSearch ? 503 : 200).end()
+  }
+  const feedback = url.pathname === '/api/lify/feedback'
   let form: URLSearchParams | undefined
   if (request.method === 'POST') {
     const type = request.headers['content-type']?.split(';')[0]
-    if (type !== 'application/x-www-form-urlencoded' && url.pathname !== '/api/lify/auth/revoke') {
+    if (feedback ? type !== 'application/json' : type !== 'application/x-www-form-urlencoded' && url.pathname !== '/api/lify/auth/revoke') {
       return response.writeHead(415).end()
     }
     let data = ''
     request.setEncoding('utf8')
     for await (const chunk of request) {
       data += String(chunk)
-      if (data.length > 8192) return response.writeHead(413).end()
+      if (data.length > (feedback ? 3000000 : 8192)) return response.writeHead(413).end()
     }
-    form = new URLSearchParams(data)
+    form = new URLSearchParams(feedback ? { payload: data } : data)
   } else if (request.method !== 'GET') return response.writeHead(405).end()
 
   if (url.pathname === '/searxng/search' && grants.controls.search && form?.get('format') === 'json' && form.get('q')) {
@@ -78,7 +82,7 @@ export async function startMockPortal(env: NodeJS.ProcessEnv) {
   }
   const origin = `http://127.0.0.1:${address.port}`
   return {
-    origin, usage, searches: () => grants.searches, tools: () => grants.tools,
+    origin, usage, feedback: grants.feedback, searches: () => grants.searches, tools: () => grants.tools,
     verificationKey: grants.verificationKey, controls: grants.controls,
     async close() {
       const closed = once(server, 'close')

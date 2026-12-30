@@ -4,7 +4,7 @@ import { z } from 'zod'
 const text = z.string().trim().min(1)
 const id = z.string().regex(/^[\w-]{1,128}$/)
 const command = z.union([
-  z.enum(['summary', 'details', 'others', 'profile', 'feedback', 'admin']),
+  z.enum(['summary', 'details', 'others', 'profile', 'admin']),
   z.object({ revoke: id }).strict(),
 ])
 const success = z.object({ ok: z.literal(true) })
@@ -69,7 +69,7 @@ export async function employeeCommand(input: unknown, access: Access) {
     return access.valid() ? data : undefined
   }
   try {
-    if (action === 'admin' || action === 'profile' || action === 'feedback') {
+    if (action === 'admin' || action === 'profile') {
       const result = link.safeParse(await request('portal-link', new URLSearchParams({ target: action })))
       if (!result.success || !access.valid()) return { error }
       await access.open(access.base + '/portal/visit?ticket=' + result.data.data.ticket)

@@ -57,7 +57,10 @@ let disposeActiveHandlers: (() => void) | undefined
  * @param operations - credential write and this-launch-only skip actions.
  * @returns the visible window; a failed load destroys it before rejecting.
  */
-export async function openWelcomeWindow(locale: DesktopLocale, operations: WelcomeOperations | Pick<EnterpriseWelcome, 'enterprise' | 'mock'>): Promise<BrowserWindow> {
+export async function openWelcomeWindow(locale: DesktopLocale,
+  operations: WelcomeOperations | (Pick<EnterpriseWelcome, 'enterprise' | 'mock'> & {
+    support(input: unknown): ReturnType<EnterpriseWelcome['support']>
+  })): Promise<BrowserWindow> {
   const options = welcomeWindowOptions(process.platform, locale)
   if ('enterprise' in operations) {
     options.webPreferences?.additionalArguments?.push(operations.mock ? '--lify-login=mock' : '--lify-login=enterprise')
@@ -70,7 +73,7 @@ export async function openWelcomeWindow(locale: DesktopLocale, operations: Welco
     active = false
     for (const channel of [
       WELCOME_IPC.analyticsEnabled, WELCOME_IPC.analytics, WELCOME_IPC.takeNotice, WELCOME_IPC.saveApiKey,
-      WELCOME_IPC.enterprise, WELCOME_IPC.skip, WELCOME_IPC.start, WELCOME_IPC.cancel, WELCOME_IPC.copyLink,
+      WELCOME_IPC.support, WELCOME_IPC.enterprise, WELCOME_IPC.skip, WELCOME_IPC.start, WELCOME_IPC.cancel, WELCOME_IPC.copyLink,
     ]) {
       ipcMain.removeHandler(channel)
     }
@@ -83,6 +86,10 @@ export async function openWelcomeWindow(locale: DesktopLocale, operations: Welco
     }
   }
   if ('enterprise' in operations) {
+    ipcMain.handle(WELCOME_IPC.support, (event, input: unknown) => {
+      assertSender(event)
+      return operations.support(input)
+    })
     ipcMain.handle(WELCOME_IPC.enterprise, (event, action: unknown) => {
       assertSender(event)
       if (action !== 'preferences' && action !== 'read' && action !== 'start' && action !== 'reopen' && action !== 'cancel'

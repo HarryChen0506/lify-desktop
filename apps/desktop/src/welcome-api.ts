@@ -1,5 +1,6 @@
 /** Operations available to the isolated native welcome renderer. */
 
+import type { SupportCommand, SupportResult } from './lify-support-api.ts'
 import type { AccountView, SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { ProductEventMap } from '@deepseek-ai/dsh-client-product-analytics/types'
 import type { DesktopLocale } from './locale.ts'
@@ -11,6 +12,7 @@ export const WELCOME_IPC = {
   bootFailure: 'lify:boot-failure',
   local: 'lify:local',
   enterprise: 'lify-welcome:enterprise',
+  support: 'lify-welcome:support',
   enterpriseState: 'lify-welcome:state',
   saveApiKey: 'dsh-welcome:save-api-key',
   analytics: 'dsh-welcome:analytics',
@@ -90,10 +92,12 @@ export type EnterpriseView = (
   | { phase: 'locked'; reason: 'clock' | 'expired' | 'unavailable' }
   | { phase: 'error'; reason: 'workspace' | 'clear' | 'incompatible' | 'policy' | 'configuration' | 'browser' | 'listener' | 'timeout' | 'denied' | 'full' | 'invalid' | 'network' | 'storage' | 'unconfirmed' }
   | { phase: 'signedIn'; name: string; department: string; temporary?: boolean; noModels?: boolean }
-) & { interruptedAt?: number }
+) & { interruptedAt?: number; supportEpoch?: number; feedback?: boolean }
 
 /** Isolated enterprise welcome bridge. */
 export interface EnterpriseWelcome extends DesktopLocale {
+  /** @param input - Explicit check, save or upload request. @returns Sanitized outcome. */
+  support(input: SupportCommand): Promise<SupportResult>
   /** @param action - User intent or initial state request. @returns Current presentation state. */
   enterprise(action: 'preferences' | 'read' | 'start' | 'reopen' | 'cancel' | 'switch' | 'logout' | 'temporary' | 'reconnect' | 'open' | 'clear' | 'local'): Promise<EnterpriseView>
   /** @param receive - Display state subscriber. @returns Unsubscribe function. */

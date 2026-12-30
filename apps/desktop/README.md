@@ -233,6 +233,8 @@ The employee Host lists the signed model catalog and defaults to an internal mod
 
 The enterprise account menu opens settings, profile, feedback or the sign-out window. The main process checks window ownership and the online session for each supported action. Device rows use session IDs. The main process sends browser tickets directly to the same issuer.
 
+Feedback is sent to the employee’s Portal only on submission. The form accepts a screenshot and an optional request ID. About Lify runs manual checks without inference or search queries. The report includes build and platform details and check outcomes. Export it to a new JSON file or explicitly attach it to feedback. The app does not upload logs.
+
 The following onboarding flow applies to development without enterprise login. The API-key input starts empty and uses `autocomplete="new-password"` to ask Chromium not to autofill saved login passwords.
 
 Repeated launches and `dsh://open` keep the workspace hidden until the startup credential check or a welcome action permits entry. Entering from Welcome places keyboard focus on the document without selecting a sidebar control; Tab navigation remains available.

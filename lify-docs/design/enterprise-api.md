@@ -53,17 +53,21 @@
 | `POST /auth/token`，表单见上文 | 成功返回 `{"token_type":"Bearer","access_token":"<access>","expires_in":7200,"refresh_token":"<refresh>"}`。授权码过期、重复或 PKCE 不匹配返回 400 和 `{"error":"invalid_grant"}`。 |
 | `POST /auth/token`，刷新表单 | 使用同一客户端和当前刷新令牌轮换两枚令牌。重放已用刷新令牌会撤销该会话。超期、已撤销或重放返回 `invalid_grant`。 |
 | `GET /auth/me`、`GET /client/config` | 除模型推理外，下列业务请求均带 `Authorization: Bearer <access>`。成功时 `data` 分别取样例里的员工和配置。林示例可用内网和外部模型，陈示例仅可用内网模型。配置含 `models`、`defaultModel` 和可选的 `searchURL`。 |
+| `GET /client/model-status` | 模拟 Portal 返回当前员工可用的模型标识列表 `data: [{id}]`。客户端与签名配置核对，不申请推理凭证。 |
+| `POST /feedback` | 接收下述 JSON，成功返回 `{"ok":true,"data":{"id":"<uuid>"}}`。模拟服务只在内存中保存本次提交。 |
 | `POST /auth/model-grant` | 员工令牌只交给授权端点。表单字段 `model` 指定模型，响应 `data.ticket` 仅能在 60 秒内调用该模型一次。 |
 | `POST /v1/chat/completions` | 只接受调用凭证作为 Bearer，JSON 含 `model`、`messages` 和 `stream: true`。返回 OpenAI 格式 SSE，模拟范围见[网关](enterprise-model-gateway.md#本地模拟)。 |
 | `GET /auth/session` | 返回签名离线凭证，含 `configVersion`、姓名、主部门、使用权限、挑战值及毫秒时间戳 `issuedAt` 和 `expiresAt`。 |
 | `POST /auth/activity`，空表单 | 验证当前访问令牌，按服务端时间延长滚动期限，最多到首次授权后 90 天。返回 `{"ok":true}`。查询、启动及令牌轮换都不续期。 |
 | `POST /auth/revoke`，空请求体 | 重复撤销返回 `{"ok":true}`。随后查询返回 401 和 `{"ok":false,"message":"Mock request refused","requestId":"<id>","details":{"code":"SESSION_REVOKED"}}`，编号与响应头一致。 |
 
+模拟反馈由登录会话确定员工。请求包含 `category`（`feature`、`bug`、`model`、`skill`、`other`）、必填 `body`（去除首尾空白后最多 4000 个 UTF-16 代码单元）和 `client`（`version`、`environment`、`platform`、`arch`）。可选字段为 UUID 格式的 `requestId`、单张 PNG 的 Base64 字符串 `screenshot` 和用户主动选择的 `diagnostics`。模拟限制为 2 MiB、1600 万像素。客户端解码并重新编码图片，不上传原文件名和路径。图片内容需员工自行遮盖。服务端限制与持久化留待第 5.4 步核对。
+
 桌面换票和刷新表单带 `device_id`。检查请求带 `X-Lify-Version`，会话检查另带随机 `X-Lify-Nonce`，原值须在签名的 `nonce` 中返回。配置与离线凭证分别签名，`data` 包含类型、签发方、环境、员工和设备。模拟端对 `JSON.stringify(data)` 原字段顺序的 UTF-8 字节做 Ed25519 签名，外层 `signature` 使用无填充 Base64URL。每个模拟服务独立生成密钥，私钥仅在内存。配置版本升高时重新获取，拒绝降级和同版本内容变更。
 
 模拟授权页保留满额拒绝样例。桌面另传 `device_hint`，即设备标识的 SHA-256 摘要（无填充 Base64URL）。实际满额时，新设备须在浏览器选择替换对象。换票时校验摘要、PKCE、归属和剩余名额，成功后才替换会话。取消不撤销。并发导致名额不足返回 409 和 `error_code=DEVICE_LIMIT_EXCEEDED`。
 
-模拟设备响应的 `data` 含 `limit` 和 `devices`。每项含会话标识 `id`、`name`、`current` 和 UTC 时间 `lastActiveAt`。只列有效会话。撤销接口使用空表单，当前设备走原退出流程。模拟浏览器入口用表单提交 `target=profile|admin|feedback`，返回 `data.ticket`。主进程只打开同源 `/portal/visit?ticket=…`。浏览器独立选择模拟身份，匹配且仍有权限才可访问，取消或成功后标识失效，最长有效 60 秒。
+模拟设备响应的 `data` 含 `limit` 和 `devices`。每项含会话标识 `id`、`name`、`current` 和 UTC 时间 `lastActiveAt`。只列有效会话。撤销接口使用空表单，当前设备走原退出流程。模拟浏览器入口用表单提交 `target=profile|admin`，返回 `data.ticket`。主进程只打开同源 `/portal/visit?ticket=…`。浏览器独立选择模拟身份，匹配且仍有权限才可访问，取消或成功后标识失效，最长有效 60 秒。
 
 模拟服务可返回 503、401 或 426，分别验证服务不可用、撤权和版本不兼容。真实设备事务、刷新及签名仍需后续验证。
 

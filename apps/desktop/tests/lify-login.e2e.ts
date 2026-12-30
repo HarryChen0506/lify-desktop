@@ -1,6 +1,6 @@
 /** Exercise the built macOS shell and sandboxed welcome bridge using a private browser window. */
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -148,6 +148,52 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
       await expect.poll(() => portal.usage.filter(row => row.source === 'external').length).toBe(2)
       expect(await warning.jsonValue()).toHaveLength(2)
     }
+    await workspace.getByRole('button', { name: en ? 'Account menu' : '账号菜单' }).press('Enter')
+    await workspace.getByRole('menuitem', { name: en ? 'Feedback' : '意见反馈' }).press('Enter')
+    const details = page.getByRole('textbox', { name: en ? 'Feedback details' : '反馈内容' })
+    await details.fill('Synthetic feedback')
+    const submit = page.getByRole('button', { name: en ? 'Submit feedback' : '提交反馈' })
+    const before = portal.usage.length
+    await page.emulateMedia({ colorScheme: en ? 'dark' : 'light' })
+    if (en) {
+      const buffer = await page.getByRole('heading', { name: 'Feedback' }).screenshot()
+      await page.locator('input[type=file]').setInputFiles({ name: 'demo.png', mimeType: 'image/png', buffer })
+    }
+    await page.getByRole('button', { name: en ? /About Lify/ : /关于 Lify/ }).click()
+    await page.getByRole('button', { name: en ? 'Check connection' : '检查连接' }).click()
+    const save = page.getByRole('button', { name: en ? 'Export diagnostics' : '导出诊断' })
+    await save.waitFor()
+    await page.getByRole('button', { name: en ? 'Check again' : '重新检测' }).click()
+    await save.waitFor()
+    const output = join(home, 'diagnostics.json')
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+    }, output)
+    await save.click()
+    await page.getByText(en ? 'Diagnostics exported.' : '已导出诊断。').waitFor()
+    const exported = readFileSync(output, 'utf8')
+    expect(exported).not.toMatch(/Synthetic feedback|mock-001|demo\.png|127\.0\.0\.1|林示例/)
+    expect(JSON.parse(exported)).toMatchObject({ checks: {
+      gateway: 'ok', authorization: 'ok', search: en ? 'missing' : 'ok', storage: en ? 'failed' : 'ok',
+    } })
+    expect(portal.usage).toHaveLength(before)
+    expect(portal.feedback).toHaveLength(0)
+    await page.getByRole('button', { name: en ? 'Feedback' : '意见反馈' }).click()
+    const attach = page.getByRole('checkbox', { name: en ? /redacted diagnostics/ : /附带本次/ })
+    expect(await attach.isChecked()).toBe(false)
+    if (en) await attach.check()
+    portal.controls.rejectFeedback = true
+    await submit.click()
+    await page.getByText(en ? /Submission rejected/ : /提交被拒绝/).waitFor()
+    expect(await details.inputValue()).toBe('Synthetic feedback')
+    portal.controls.rejectFeedback = false
+    await submit.click()
+    await page.getByText(en ? /Submitted with reference/ : /反馈已提交/).waitFor()
+    expect(portal.feedback).toHaveLength(1)
+    const submission = portal.feedback[0]?.submission
+    expect(Boolean(submission?.screenshot)).toBe(en)
+    expect(submission?.diagnostics).toEqual(en ? JSON.parse(exported) : undefined)
+    await page.getByRole('button', { name: en ? 'Back to account' : '返回账号' }).click()
     await settings(workspace)
     await workspace.getByText('lin@example.invalid').waitFor({ timeout: 5000 })
     await workspace.getByText('技术中心 / 研发部').waitFor()

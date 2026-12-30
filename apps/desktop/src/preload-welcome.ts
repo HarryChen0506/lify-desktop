@@ -33,6 +33,7 @@ if (process.argv.includes('--lify-workspace')) {
 } else if (login) {
   const enterprise: EnterpriseWelcome = {
     ...dictionary,
+    support: input => ipcRenderer.invoke(WELCOME_IPC.support, input) as ReturnType<EnterpriseWelcome['support']>,
     mock: login === '--lify-login=mock',
     enterprise: action => ipcRenderer.invoke(WELCOME_IPC.enterprise, action) as Promise<EnterpriseView>,
     subscribe: (listener) => {

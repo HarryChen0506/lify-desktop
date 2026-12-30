@@ -1,5 +1,7 @@
 /** Each loopback listener owns a separate set of single-use grants and sessions. */
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
+import type { z } from 'zod'
+import { feedbackPayload } from '../../src/lify-support-api.ts'
 import { config, employees, refusals } from './examples.ts'
 
 type Employee = keyof typeof employees
@@ -91,7 +93,7 @@ export class MockGrants {
   private readonly keys = generateKeyPairSync('ed25519')
   readonly verificationKey = this.keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64')
   readonly controls = {
-    noModels: false, search: false, failSearch: false, failModel: false, streamDelay: 15,
+    rejectFeedback: false, noModels: false, search: false, failSearch: false, failModel: false, streamDelay: 15,
     deviceLimit: 5, clientVersion: '', version: 1, offlineHours: 8, unavailable: false, incompatible: false, revoked: false }
 
   private signed(data: object) {
@@ -104,6 +106,7 @@ export class MockGrants {
   private readonly refreshes = new Map<string, Session>()
 
   tools = { search: false, fetch: false, read: false }
+  readonly feedback: { id: string; employee: string; submission: z.infer<typeof feedbackPayload> }[] = []
   searches = 0
   streams = 0
 
@@ -177,7 +180,7 @@ export class MockGrants {
     const rights = employees[choice].permissions
     if (!rights.canUseLify || (link.target === 'admin' && !rights.canManageLify)) return page(403, '无权限 / Access denied')
     return page(200, '<h1>Lify Dev · ' + (link.target === 'admin' ? '管理后台 / Administration'
-      : link.target === 'profile' ? '个人中心 · 资料与密码 / Profile and password' : '反馈 / Feedback') + '</h1>')
+      : '个人中心 · 资料与密码 / Profile and password') + '</h1>')
   }
 
   private issue(session: Session) {
@@ -270,6 +273,21 @@ export class MockGrants {
     }
     const profile = employees[session.employee]
     const success = (data: object) => ({ status: 200, body: { ok: true, data } })
+    if (path === '/api/lify/client/model-status' && !form) {
+      if (this.controls.failModel) return failure(503, 'GATEWAY_UNAVAILABLE')
+      return { status: 200, body: { data: this.models(session.employee).map(({ id }) => ({ id })) } }
+    }
+    if (path === '/api/lify/feedback' && form) {
+      const field = form.get('payload')
+      if (!field || this.controls.rejectFeedback) return failure(400, 'FEEDBACK_REJECTED')
+      let value: unknown
+      try { value = JSON.parse(field) }
+      catch { return invalid }
+      const result = feedbackPayload.safeParse(value)
+      if (!result.success || result.data.client.environment !== 'dev') return invalid
+      this.feedback.push({ id: requestId, employee: profile.user.userId, submission: result.data })
+      return success({ id: requestId })
+    }
     if (path === '/api/lify/auth/model-grant' && form) {
       for (const [key, grant] of this.calls) if (grant.expires <= Date.now()) this.calls.delete(key)
       const model = field(form, 'model')
@@ -280,7 +298,7 @@ export class MockGrants {
     }
     if (path === '/api/lify/auth/portal-link' && form) {
       const target = field(form, 'target')
-      if (!['profile', 'admin', 'feedback'].includes(target)) return invalid
+      if (!['profile', 'admin'].includes(target)) return invalid
       if (target === 'admin' && !profile.permissions.canManageLify) return failure(403, 'FORBIDDEN')
       const ticket = opaque()
       this.tickets.set(digest(ticket), { session, target, expires: Date.now() + 60_000 })

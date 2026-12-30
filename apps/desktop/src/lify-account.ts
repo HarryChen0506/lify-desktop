@@ -1,4 +1,5 @@
 /** Browser authorization for the pre-workspace Cordis context. Credentials stay in this process. */
+import { createSupport } from './lify-support.ts'
 import { employeeCommand } from './lify-employee.ts'
 import { Context } from '@deepseek-ai/cordis'
 import { createHash, randomBytes } from 'node:crypto'
@@ -101,7 +102,22 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
   let lastActivity = 0
   const lifetime = new AbortController()
   const closed = () => disposed
+  const support = createSupport({
+    base: target?.base, version: clientVersion, directory: profile.userData, environment: profile.environment,
+    async access() {
+      if (!signedIn()) return
+      await ensureAccess()
+      const value = session
+      const policy = modelPolicy()
+      if (!value || !policy || !canUse('workspace')) return
+      return {
+        token: value.access, user: value.userId, models: policy.models, searchURL: policy.searchURL, recheck,
+        valid: () => session === value && signedIn() && modelPolicy() === policy && canUse('workspace'),
+      }
+    },
+  })
   function forget() {
+    support.reset()
     clearTimeout(expiry)
     clearTimeout(checkTimer)
     offlineDeadline = Infinity
@@ -112,6 +128,7 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
   }
   function publish(next: EnterpriseView) {
     if (closed()) return
+    if (view.phase !== next.phase) support.reset()
     view = next
     shell.changed(next)
   }
@@ -674,7 +691,7 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
   })
   const recovery = restore()
   return {
-    enterprise: ctx.lifyAccount.enterprise, employee, modelPolicy, issueModel,
+    enterprise: ctx.lifyAccount.enterprise, support, employee, modelPolicy, issueModel,
     ensureAccess, activity, afterWake, recheck, setForeground, canUse, workspaceOwner,
     dispose: () => ctx.fiber.dispose(),
   }

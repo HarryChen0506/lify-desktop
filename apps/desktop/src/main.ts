@@ -535,6 +535,7 @@ async function main(): Promise<void> {
       changed: display,
     })
     function presentation(view: EnterpriseView): EnterpriseView {
+      view = { ...view, supportEpoch: account.support.epoch() }
       if (view.phase === 'signedIn' && !account.modelPolicy()?.models.length) view = { ...view, noModels: true }
       return interruptedAt === undefined ? view : { ...view, interruptedAt }
     }
@@ -574,11 +575,38 @@ async function main(): Promise<void> {
     const workspaces = enterpriseWindows(lify, account, {
       ...resources, clientVersion: desktopClientVersion(), locale: locale.id,
       primaryRuntime: development ? developmentPrimaryRuntime() : join(process.resourcesPath, 'runtime', 'primary-runtime'),
-      focusAccount: focus, lastClosed, background,
+      focusAccount(feedback) {
+        focus()
+        if (feedback) void account.enterprise('read').then((view) => {
+          if (welcome && !welcome.isDestroyed() && view.phase === 'signedIn') {
+            welcome.webContents.send(WELCOME_IPC.enterpriseState, { ...presentation(view), feedback: true })
+          }
+        })
+      },
+      lastClosed, background,
     }, workspaceFailed)
     try {
       welcome = await openWelcomeWindow(locale, {
         mock: lify.mock,
+        async support(input) {
+          if (unavailable() || leaving || deciding) return { status: 'denied' }
+          return account.support.run(input, {
+            storage: async () => supported && await safeStorage.isAsyncEncryptionAvailable(),
+            png(data) {
+              const image = nativeImage.createFromBuffer(data)
+              if (!image.isEmpty()) return image.toPNG()
+            },
+            async save(signal, data) {
+              if (!welcome || welcome.isDestroyed()) return false
+              const result = await dialog.showSaveDialog(welcome, {
+                defaultPath: 'lify-diagnostics.json', filters: [{ name: 'JSON', extensions: ['json'] }],
+              })
+              if (result.canceled || signal.aborted) return false
+              await writeFile(result.filePath, data, { mode: 0o600, flag: 'wx', signal })
+              return true
+            },
+          })
+        },
         async enterprise(action) {
           if (leaving || closing) return { phase: 'ending' }
           if (action === 'read') return presentation(await account.enterprise('read'))
@@ -610,7 +638,7 @@ async function main(): Promise<void> {
             const success = await teardown
             leaving = false
             const result = success ? view : { phase: 'error', reason: clear ? 'clear' : 'workspace' } as const
-            if (welcome && !welcome.isDestroyed()) welcome.webContents.send(WELCOME_IPC.enterpriseState, result)
+            if (welcome && !welcome.isDestroyed()) welcome.webContents.send(WELCOME_IPC.enterpriseState, presentation(result))
             return result
           }
           return account.enterprise(action)
@@ -624,6 +652,7 @@ async function main(): Promise<void> {
       if (closing || leaving) return
       cycle++
       sleeping = true
+      account.support.reset()
       if (mode) interruptedAt = Date.now()
       if (mode !== undefined) {
         mode = undefined
@@ -672,6 +701,7 @@ async function main(): Promise<void> {
     function shutdown() {
       if (closing) return
       closing = true
+      account.support.reset()
       powerMonitor.off('suspend', suspend)
       powerMonitor.off('resume', resume)
       app.off('activate', activate)

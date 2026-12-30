@@ -61,7 +61,10 @@ async function fixture(vault = memoryVault()) {
     onTestFinished(async () => { await next.dispose() })
     return next
   }
-  return { ...account, controls: portal.controls, history, opened, begin, decide, home, env, profile, vault, login, restart }
+  return {
+    ...account, controls: portal.controls, history, opened, begin, decide, home, env, profile, vault, login, restart,
+    feedback: portal.feedback, usage: portal.usage, searches: portal.searches,
+  }
 }
 
 it('reuses one browser attempt and verifies two employees without exposing credentials', async () => {
@@ -635,4 +638,74 @@ it('requires an online matching employee, current policy and assigned model for 
   f.controls.unavailable = true
   await f.recheck()
   expect(f.modelPolicy()).toBeUndefined()
+})
+
+const localActions = {
+  storage: async () => true,
+  save: async () => false,
+  png: () => undefined,
+}
+const draft = { body: 'private description', category: 'bug', attach: false }
+
+it('exports only public metadata and check outcomes without sending feedback, queries or model calls', async () => {
+  const f = await fixture()
+  await f.login()
+  const epoch = f.support.epoch()
+  let output = ''
+  const native = { ...localActions, async save(_signal: AbortSignal, data: string) { output = data; return true } }
+  const run = (action: unknown) => f.support.run({ action, epoch }, native)
+  expect(await run('export')).toEqual({ status: 'denied' })
+  const result = await run('check')
+  expect(result).toMatchObject({ report: { checks: { gateway: 'ok', search: 'missing' } } })
+  expect(await run('export')).toEqual({ status: 'saved' })
+  expect(output).not.toMatch(/127\.0|mock-001|林示例|token|ticket|refresh|user|device|path|private/i)
+  const report: unknown = JSON.parse(output)
+  expect({ report }).toEqual(result)
+  expect(f.feedback).toHaveLength(0)
+  expect(f.usage).toHaveLength(0)
+  expect(f.searches()).toBe(0)
+  expect(await run(draft)).toHaveProperty('receipt')
+  expect(f.feedback[0]?.submission.diagnostics).toBeUndefined()
+  expect(f.feedback[0]?.employee).toBe('mock-001')
+  expect(await run({ ...draft, attach: true })).toHaveProperty('receipt')
+  expect(f.feedback[1]?.submission.diagnostics).toEqual(JSON.parse(output))
+  await f.enterprise('logout')
+  await fetch(await f.decide(await f.begin(), 'manager'))
+  await vi.waitFor(() => { expect(f.workspaceOwner()).toBe('mock-002') })
+  expect(await run(draft)).toEqual({ status: 'denied' })
+  expect(await f.support.run({ epoch: f.support.epoch(), action: 'export' }, native)).toEqual({ status: 'denied' })
+  expect(f.feedback).toHaveLength(2)
+})
+
+it('distinguishes disabled, failing and recovered services without a billable request', async () => {
+  const f = await fixture()
+  f.controls.search = true
+  f.controls.noModels = true
+  await f.login()
+  const epoch = f.support.epoch()
+  const check = () => f.support.run({ epoch, action: 'check' }, localActions)
+  f.controls.failSearch = f.controls.failModel = true
+  expect(await check()).toMatchObject({ report: { checks: { models: 'missing', gateway: 'failed', search: 'failed' } } })
+  f.controls.failSearch = f.controls.failModel = false
+  expect(await check()).toMatchObject({ report: { checks: { models: 'missing', gateway: 'ok', search: 'ok' } } })
+  expect(await f.support.run({ epoch, action: 'export' }, localActions)).toEqual({ status: 'cancelled' })
+  expect(f.usage).toHaveLength(0)
+  expect(f.searches()).toBe(0)
+})
+
+it('rejects invalid submissions and refuses to replay an uncertain upload', async () => {
+  const f = await fixture()
+  await f.login()
+  const run = (action: unknown) => f.support.run({ epoch: f.support.epoch(), action }, localActions)
+  for (const extra of [
+    { body: '  ' }, { category: 'unknown' }, { body: 'x'.repeat(4001) }, { requestId: 'secret' },
+    { screenshot: 'not an image' }, { screenshot: 'iVBORw0KGgo' + '='.repeat(41) },
+    { diagnostics: { log: 'private' } }, { userId: 'mock-002' },
+  ]) expect(await run({ ...draft, ...extra })).toEqual({ status: 'invalid' })
+  expect(await run({ ...draft, attach: true })).toEqual({ status: 'denied' })
+  expect(f.feedback).toHaveLength(0)
+  f.controls.unavailable = true
+  expect(await run(draft)).toEqual({ status: 'unconfirmed' })
+  f.controls.unavailable = false
+  expect(f.feedback).toHaveLength(0)
 })

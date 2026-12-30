@@ -213,8 +213,11 @@ it('accepts only permitted event fields and reads the current policy over IPC', 
 it('only exposes enterprise actions to the owning welcome frame', async () => {
   const window = createWindow()
   electron.create.mockReturnValue(window)
-  await openWelcomeWindow(resolveDesktopLocale('zh-CN'), { mock: true, enterprise: async () => ({ phase: 'idle' }) })
-  expect([...electron.handlers.keys()]).toEqual([WELCOME_IPC.enterprise])
+  await openWelcomeWindow(resolveDesktopLocale('zh-CN'), {
+    mock: true, enterprise: async () => ({ phase: 'idle' }), support: async () => ({ status: 'denied' }),
+  })
+  expect([...electron.handlers.keys()]).toEqual([WELCOME_IPC.support, WELCOME_IPC.enterprise])
+  expect(() => electron.handlers.get(WELCOME_IPC.support)!({}, {})).toThrow('unowned frame')
   const own = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
   const invoke = electron.handlers.get(WELCOME_IPC.enterprise)!
   expect(() => invoke({}, 'start')).toThrow('unowned frame')

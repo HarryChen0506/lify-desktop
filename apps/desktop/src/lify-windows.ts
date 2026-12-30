@@ -23,7 +23,7 @@ import type { resolveLifyProfile } from './lify-profile.ts'
 
 type Account = Awaited<ReturnType<typeof installLifyAccount>>
 interface Runtime {
-  focusAccount(): void
+  focusAccount(feedback?: boolean): void
   lastClosed(): void
   background: ReturnType<typeof lifyBackground>
   node: string
@@ -122,8 +122,8 @@ export function enterpriseWindows(profile: ReturnType<typeof resolveLifyProfile>
   ipcMain.handle(WELCOME_IPC.employee, async (event, input: unknown) => {
     const value = owns(event)
     if (!value.ready || !event.sender.getURL().startsWith(SCHEME + '://app/')) return { error: 'denied' }
-    if (input === 'signout') {
-      runtime.focusAccount()
+    if (input === 'signout' || input === 'feedback') {
+      runtime.focusAccount(input === 'feedback')
       return { ok: true }
     }
     const result = await account.employee(input, value.abort.signal, value.id)

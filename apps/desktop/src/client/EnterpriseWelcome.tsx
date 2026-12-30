@@ -1,5 +1,6 @@
 /** Presentation for the enterprise-only native window. */
-import { useEffect, useRef, useState } from 'react'
+import { EnterpriseSupport } from './EnterpriseSupport.tsx'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EnterpriseView, EnterpriseWelcome } from '../welcome-api.ts'
 
 const zh = {
@@ -65,19 +66,29 @@ const en: Record<keyof typeof zh, string> = {
 export function EnterprisePage({ api }: { api: EnterpriseWelcome }) {
   const m = api.id === 'zh-CN' ? zh : en
   const [view, setView] = useState<EnterpriseView>({ phase: 'renewing' })
+  const [panel, setPanel] = useState<'about' | 'feedback'>()
+  const closePanel = useCallback(() => { setPanel(undefined) }, [])
   const [clear, setClear] = useState(false)
   const actions = useRef<HTMLDivElement>(null)
   useEffect(() => {
     document.documentElement.lang = api.id
     document.title = api.messages.welcomeTitle
     let pending = true
-    const stop = api.subscribe((value) => { pending = false; setView(value) })
+    const stop = api.subscribe((value) => {
+      pending = false
+      if (value.feedback) setPanel('feedback')
+      setView(value)
+    })
     void api.enterprise('read').then((value) => {
       if (pending) setView(value)
     }).catch(() => { if (pending) setView({ phase: 'error', reason: 'network' }) })
     return () => { pending = false; stop() }
   }, [api])
   useEffect(() => { setClear(false); actions.current?.querySelector('button')?.focus() }, [view.phase])
+  useEffect(() => {
+    if (view.feedback) setPanel('feedback')
+    else setPanel(undefined)
+  }, [view.phase, view.supportEpoch])
   function run(action: Parameters<EnterpriseWelcome['enterprise']>[0]) {
     void api.enterprise(action).catch(() => { setView({ phase: 'error', reason: 'network' }) })
   }
@@ -92,43 +103,51 @@ export function EnterprisePage({ api }: { api: EnterpriseWelcome }) {
   if (phase === 'signedIn') detail = [view.name, view.department].filter(Boolean).join(' · ')
   return <>
     <div className="titlebar">{api.messages.welcomeTitle}{api.mock && ' · ' + m.mock}</div>
-    <main className="welcome" aria-labelledby="auth-status">
-      <img className="brand" src="assets/welcome-brand.svg" alt={api.messages.welcomeBrand} width="112" height="40" />
-      <section id="auth-page" className="key-heading enterprise-status" aria-live="polite">
-        <h1 id="auth-status">{phase === 'signedIn' && view.temporary ? m.temporaryTitle : m[phase]}</h1>
-        {detail && <p>{detail}</p>}
-        {phase === 'signedIn' && view.noModels && <p>{m.noModels}</p>}
-        {view.interruptedAt !== undefined && <p>{m.interrupted} · {new Date(view.interruptedAt).toLocaleString(api.id)}<br />{m.review}</p>}
-      </section>
-      <div className="actions" ref={actions}>
-        {(phase === 'signedIn' || phase === 'offline') && <>
-          <button className="primary" onClick={() => { run('open') }}>{m.open}</button>
-          {phase === 'signedIn' && <button className="secondary" onClick={() => { run('local') }}>{m.local}</button>}
-          <button className="secondary" onClick={() => { run('preferences') }}>{m.preferences}</button>
-          <label className="lify-clear"><input type="checkbox" checked={clear}
-            onChange={(event) => { setClear(event.currentTarget.checked) }} />{m.clearLabel}</label>
-        </>}
-        {phase === 'error' && view.reason === 'workspace' && <button className="primary" onClick={() => { run('logout') }}>{m.logout}</button>}
-        {(phase === 'idle' || (phase === 'error' && view.reason !== 'workspace')) && <button className="primary" onClick={() => { run('start') }}>
-          {phase === 'idle' ? m.start : m.retry}
+    {panel && view.supportEpoch !== undefined
+      ? <EnterpriseSupport key={view.supportEpoch} api={api} epoch={view.supportEpoch} online={phase === 'signedIn'}
+        feedback={panel === 'feedback'} close={closePanel} />
+      : <main className="welcome" aria-labelledby="auth-status">
+        <img className="brand" src="assets/welcome-brand.svg" alt={api.messages.welcomeBrand} width="112" height="40" />
+        <section id="auth-page" className="key-heading enterprise-status" aria-live="polite">
+          <h1 id="auth-status">{phase === 'signedIn' && view.temporary ? m.temporaryTitle : m[phase]}</h1>
+          {detail && <p>{detail}</p>}
+          {phase === 'signedIn' && view.noModels && <p>{m.noModels}</p>}
+          {view.interruptedAt !== undefined && <p>
+            {m.interrupted} · {new Date(view.interruptedAt).toLocaleString(api.id)}<br />{m.review}
+          </p>}
+        </section>
+        <div className="actions" ref={actions}>
+          {(phase === 'signedIn' || phase === 'offline') && <>
+            <button className="primary" onClick={() => { run('open') }}>{m.open}</button>
+            {phase === 'signedIn' && <button className="secondary" onClick={() => { run('local') }}>{m.local}</button>}
+            <button className="secondary" onClick={() => { run('preferences') }}>{m.preferences}</button>
+            <label className="lify-clear"><input type="checkbox" checked={clear}
+              onChange={(event) => { setClear(event.currentTarget.checked) }} />{m.clearLabel}</label>
+          </>}
+          {phase === 'error' && view.reason === 'workspace' && <button className="primary" onClick={() => { run('logout') }}>{m.logout}</button>}
+          {(phase === 'idle' || (phase === 'error' && view.reason !== 'workspace')) && <button className="primary" onClick={() => { run('start') }}>
+            {phase === 'idle' ? m.start : m.retry}
+          </button>}
+          {phase === 'waiting' && <button className="primary" onClick={() => { run('reopen') }}>{m.reopen}</button>}
+          {busy && <button className="secondary" onClick={() => { run('cancel') }}>{m.cancel}</button>}
+          {(phase === 'offline' || phase === 'locked') && <>
+            <button className="primary" onClick={() => { run('reconnect') }}>{m.reconnect}</button>
+            <button className="secondary" onClick={() => { run(clear && phase === 'offline' ? 'clear' : 'logout') }}>
+              {clear && phase === 'offline' ? m.clearAction : m.logout}
+            </button>
+          </>}
+          {phase === 'consent' && <>
+            <button className="primary" onClick={() => { run('temporary') }}>{m.temporary}</button>
+            <button className="secondary" onClick={() => { run('logout') }}>{m.cancel}</button>
+          </>}
+          {phase === 'signedIn' && <button className="secondary" onClick={() => { run(clear ? 'clear' : 'logout') }}>
+            {clear ? m.clearAction : m.logout}
+          </button>}
+          {phase === 'signedIn' && !clear && <button className="secondary" onClick={() => { run('switch') }}>{m.switch}</button>}
+        </div>
+        {view.supportEpoch !== undefined && ['signedIn', 'offline', 'locked', 'error'].includes(phase) && <button className="lify-about" onClick={() => { setPanel('about') }}>
+          {api.messages.aboutMenu}
         </button>}
-        {phase === 'waiting' && <button className="primary" onClick={() => { run('reopen') }}>{m.reopen}</button>}
-        {busy && <button className="secondary" onClick={() => { run('cancel') }}>{m.cancel}</button>}
-        {(phase === 'offline' || phase === 'locked') && <>
-          <button className="primary" onClick={() => { run('reconnect') }}>{m.reconnect}</button>
-          <button className="secondary" onClick={() => { run(clear && phase === 'offline' ? 'clear' : 'logout') }}>
-            {clear && phase === 'offline' ? m.clearAction : m.logout}
-          </button>
-        </>}
-        {phase === 'consent' && <>
-          <button className="primary" onClick={() => { run('temporary') }}>{m.temporary}</button>
-          <button className="secondary" onClick={() => { run('logout') }}>{m.cancel}</button>
-        </>}
-        {phase === 'signedIn' && <button className="secondary" onClick={() => { run(clear ? 'clear' : 'logout') }}>
-          {clear ? m.clearAction : m.logout}
-        </button>}
-        {phase === 'signedIn' && !clear && <button className="secondary" onClick={() => { run('switch') }}>{m.switch}</button>}
-      </div>
-    </main>
+      </main>}
   </>
 }
