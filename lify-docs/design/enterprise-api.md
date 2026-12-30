@@ -1,6 +1,6 @@
 # Lify 桌面登录与业务接口
 
-第 4.6 步已验证[本地模拟样例](#本地模拟样例)，并提供[脱敏快照](../plans/enterprise-acceptance.md#交付给-portal-的样例)。Portal 5.1 至 5.3 的认证、管理和模型网关已用于[本地联合验收](../plans/enterprise-acceptance.md#本地联合验收)。反馈接口仍为草案。配置来源见[环境方案](environments.md)，用户行为见[企业账号方案](enterprise-account.md)。
+第 4.6 步已验证[本地模拟样例](#本地模拟样例)，并提供[脱敏快照](../plans/enterprise-acceptance.md#交付给-portal-的样例)。Portal 5.1 至 5.4 的认证、管理、模型网关和反馈已用于[本地联合验收](../plans/enterprise-acceptance.md#本地联合验收)。配置来源见[环境方案](environments.md)，用户行为见[企业账号方案](enterprise-account.md)。
 
 ## 客户端登记
 
@@ -41,7 +41,7 @@
 | `GET /client/model-status` | 仅返回获准模型 ID，不签发调用票据。 |
 | `POST /auth/model-grant` | 用访问令牌和表单 model 领取限时一次性票据。 |
 | `POST /v1/chat/completions` | 使用上述票据请求同一模型，按 SSE 返回文本或工具调用分片。 |
-| `POST /feedback`（待 5.4） | 本人提交[意见反馈](enterprise-capabilities.md#意见反馈与诊断)，关联脱敏问题编号。 |
+| `POST /feedback` | 本人提交[意见反馈](enterprise-capabilities.md#意见反馈与诊断)，可关联脱敏问题编号。成功返回 `data.id`（反馈 UUID）。关联请求编号不用于去重。结果未知时请管理员核实，客户端不自动重发。 |
 | `GET /admin/members`、`GET /admin/devices`、`POST /admin/sessions/:id/revoke` | Portal 管理端查询授权和设备，撤销指定会话。全设备撤销、授权变更及反馈处理也须逐次鉴权和审计。 |
 
 普通成功响应沿用 Portal 的 `ok` 和 `data`，无返回值可仅含 `ok`。响应头沿用 `x-request-id`。`userId`、`displayName`、`position` 分别映射 Portal 的 `id`、`name`、`title`。不新增 `username`。
@@ -65,7 +65,7 @@
 | `POST /auth/activity`，空表单 | 验证当前访问令牌，按服务端时间延长滚动期限，最多到首次授权后 90 天。返回 `{"ok":true}`。查询、启动及令牌轮换都不续期。 |
 | `POST /auth/revoke`，空请求体 | 重复撤销返回 `{"ok":true}`。随后查询返回 401 和 `{"ok":false,"message":"Mock request refused","requestId":"<id>","details":{"code":"SESSION_REVOKED"}}`，编号与响应头一致。 |
 
-模拟反馈由登录会话确定员工。请求包含 `category`（`feature`、`bug`、`model`、`skill`、`other`）、必填 `body`（去除首尾空白后最多 4000 个 UTF-16 代码单元）和 `client`（`version`、`environment`、`platform`、`arch`）。可选字段为 UUID 格式的 `requestId`、单张 PNG 的 Base64 字符串 `screenshot` 和用户主动选择的 `diagnostics`。模拟限制为 2 MiB、1600 万像素。客户端解码并重新编码图片，不上传原文件名和路径。图片内容需员工自行遮盖。服务端限制与持久化留待第 5.4 步核对。
+模拟反馈由登录会话确定员工。请求包含 `category`（`feature`、`bug`、`model`、`skill`、`other`）、必填 `body`（去除首尾空白后最多 4000 个 UTF-16 代码单元）和 `client`（`version`、`environment`、`platform`、`arch`）。可选字段为 UUID 格式的 `requestId`、单张 PNG 的 Base64 字符串 `screenshot` 和用户主动选择的 `diagnostics`。模拟限制为 2 MiB、1600 万像素。客户端解码并重新编码图片，不上传原文件名和路径。图片内容需员工自行遮盖。Portal 限制 JSON 为 3 MiB，同样限制 PNG 为 2 MiB、1600 万像素。服务端重新编码图片，正文与独立附件表在同一事务写入。
 
 桌面换票和刷新表单带 `device_id`。检查请求带 `X-Lify-Version`，会话检查另带随机 `X-Lify-Nonce`，原值须在签名的 `nonce` 中返回。配置与离线凭证分别签名，`data` 包含类型、签发方、环境、员工和设备。模拟端对 `JSON.stringify(data)` 原字段顺序的 UTF-8 字节做 Ed25519 签名，外层 `signature` 使用无填充 Base64URL。每个模拟服务独立生成密钥，私钥仅在内存。配置版本升高时重新获取，拒绝降级和同版本内容变更。
 
@@ -94,7 +94,7 @@
 
 ## 联调前待核对
 
-交接时使用[同一组样例](../plans/enterprise-acceptance.md#交付给-portal-的样例)。下列事项在回环模拟中无法验收，需由对应服务负责人确认。
+交接时使用[同一组样例](../plans/enterprise-acceptance.md#交付给-portal-的样例)。本地验收覆盖范围见[联合记录](../plans/enterprise-acceptance.md#本地联合验收)。由对应服务负责人在目标环境复核以下事项。
 
 | 责任方 | 真实环境需要确认的行为 |
 | --- | --- |
