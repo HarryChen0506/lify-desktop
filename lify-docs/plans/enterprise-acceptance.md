@@ -104,6 +104,22 @@ LIFY_JOINT_PROXY=1 pnpm run test:e2e apps/desktop/tests/lify-joint.e2e.ts --retr
 
 用例自动生成临时清单，运行两端预检，通过 Nginx 加载 Portal Web 和 API。检查首段可见后取消、流中撤权、上传限制、回执丢失、附件权限、日志和清理结果。搜索故障与恢复各只访问一次健康端点。结束后核对临时代理已退出、业务表无残留，销毁专用实例。异常中断后检查容器和临时文件，重新准备空库。没有设置 `LIFY_JOINT_PORTAL` 时跳过，不计通过。
 
+### 6.1-E 本机独立演练
+
+在 macOS 本机使用 Portal 仓库的 `docs/lify-desktop.md` 中「6.1-E 独立演练工具」准备独立批次。只把生成的 `dev.json` 复制到 Desktop 的私有配置目录。Portal 的私钥、模拟模型凭证、账号初始口令和数据库连接串留在服务端。默认模板使用本机回环入口，模拟模型与模拟搜索分进程运行。全程不需要访问实际内网。
+
+在单独的 Desktop 终端按[清单审核步骤](../engineering/development.md#企业版环境配置与打包)核对公开字段并设置 `LIFY_DEV_SHA256`。设置 `LIFY_CONFIG` 为公开清单的绝对路径。在仓库根目录运行以下离线检查。
+
+```sh
+export LIFY_ENV=dev
+export LIFY_PORTALS="$PWD/apps/desktop/scripts/lify-rehearsal-portals.example.json"
+node apps/desktop/scripts/lify-preflight.ts --rehearsal
+```
+
+期望 `ok:desktop-rehearsal`。示例登记表只用于本机演练，test 和 prod 地址是占位值。改动默认端口时在 Git 忽略目录使用登记表副本，确保 dev 与同批次清单一致。预检要求显式登记表、回环地址和演练版本号，并核对应用、受众、公钥、审核摘要和本地数据目录。发现服务端配置变量时换用干净终端。检查失败时先修复对应配置，不自动更新审核值。
+
+日常开发仍使用 `pnpm run dev`。演练变量只在专用终端中使用。预检不会启动桌面、创建工作区、访问 Portal 或证明现场网络可用。独立工具使用 `lify61e_test`，与[联合复验](#联合复验)的自动夹具分开。结束后按 Portal 手册清理批次，移除本机临时清单和变量，保留原有用户数据。
+
 ### 开发内网现场复核
 
 现场使用专用测试身份、隔离数据库、Portal 主机上的回环模拟供应商及受控模拟搜索。禁止将本机联合夹具、故障注入接口或清库逻辑暴露到内网。跨主机时桌面访问的搜索地址须从终端可达，不能沿用 Portal 主机的回环地址。

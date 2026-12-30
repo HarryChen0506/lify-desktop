@@ -1,5 +1,5 @@
 /** Deployment validation and installed profiles use synthetic private addresses only. */
-import { createHash, generateKeyPairSync } from 'node:crypto'
+import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -218,4 +218,27 @@ it('requires a pinned dev registration and verification key before joint accepta
   expect(preflight({ ...env, LIFY_DEV_SHA256: 'invalid' }, home)).toBe('failed:deployment-or-directory')
   mkdirSync(join(home, '.lify-desktop-dev'))
   expect(preflight(env, home)).toBe('failed:legacy-directory')
+})
+
+it('checks the rehearsal registry offline and keeps Portal credentials out of Desktop', () => {
+  const { env, home, manifest } = fixture('dev')
+  env.LIFY_PORTALS = join(import.meta.dirname, '../scripts/lify-rehearsal-portals.example.json')
+  const portal = 'http://127.0.0.1:5174'
+  const verificationKey = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'der' }).toString('base64')
+  const value = { ...manifest, portal, issuer: portal, api: portal + '/api', verificationKey,
+    revision: 'rehearsal-' + randomUUID(), clientId: 'lify-desktop-dev', audience: 'lify-api-dev' }
+  function check(input: object) {
+    writeFileSync(env.LIFY_CONFIG!, JSON.stringify(input))
+    env.LIFY_DEV_SHA256 = pin(input)
+    return preflight(env, home, true)
+  }
+  expect(check({ ...value, revision: 'joint' })).toBe('failed:rehearsal-manifest')
+  expect(check(value)).toBe('ok:desktop-rehearsal')
+  expect(preflight({ ...env, LIFY_PORTALS: undefined }, home, true)).toBe('missing:rehearsal-registry')
+  for (const key of ['LIFY_SIGNING_KEY', 'LIFY_MODEL_KEY_TEST', 'API_DATABASE_URL', 'LIFY_JOINT_DATABASE_URL', 'LIFY_TEST_DATABASE_URL', 'LIFY_MODEL_GATEWAY']) {
+    expect(preflight({ ...env, [key]: 'private' }, home, true)).toBe('failed:server-credentials')
+  }
+  env.LIFY_PORTALS = join(home, 'portals.json')
+  expect(check({ ...manifest, verificationKey, revision: value.revision, clientId: value.clientId, audience: value.audience }))
+    .toBe('failed:rehearsal-manifest')
 })
