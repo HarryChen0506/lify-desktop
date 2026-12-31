@@ -40,7 +40,8 @@ function registration(profile: Profile) {
   const { environment, manifest, portal } = profile
   if (!portal || !profile.verificationKey) return
   const origin = new URL(portal).origin
-  if (environment === 'prod' && !origin.startsWith('https://')) return
+  if (environment === 'prod' && (manifest?.environment !== 'prod' || manifest.portal !== portal
+    || manifest.verificationKey !== profile.verificationKey || (origin.startsWith('http://') && !manifest.allowPrivateHttp))) return
   const suffix = environment === 'prod' ? '' : '-' + environment
   const client = 'lify-desktop' + suffix
   if (manifest && (manifest.clientId !== client || manifest.audience !== 'lify-api' + suffix

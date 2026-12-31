@@ -1,4 +1,5 @@
-/** Offline checks for the dev joint acceptance profile. Never print deployment data. */
+/** Offline checks for deployment and dev joint acceptance. Never print deployment data. */
+import { deploymentPreflight } from '../src/lify-environment.ts'
 import { homedir } from 'node:os'
 import { resolveLifyProfile } from '../src/lify-profile.ts'
 
@@ -40,9 +41,11 @@ export function preflight(env: NodeJS.ProcessEnv, home: string, rehearsal = fals
 
 if (import.meta.main) {
   const args = process.argv.slice(2)
-  const result = args.length === 0 || (args.length === 1 && args[0] === '--rehearsal')
-    ? preflight(process.env, homedir(), args.length === 1)
-    : 'failed:arguments'
+  const result = args.length === 1 && (args[0] === '--deployment' || args[0] === '--all-deployments')
+    ? deploymentPreflight(process.env, args[0] === '--all-deployments')
+    : args.length === 0 || (args.length === 1 && args[0] === '--rehearsal')
+      ? preflight(process.env, homedir(), args.length === 1)
+      : 'failed:arguments'
   console.log(result)
   if (!result.startsWith('ok:')) process.exitCode = 1
 }

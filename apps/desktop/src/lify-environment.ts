@@ -27,6 +27,7 @@ export interface LifyManifest {
   audience: string
   verificationKey?: string
   downloadPath?: string
+  allowPrivateHttp?: true
 }
 
 function readDeploymentFile(file: string): unknown {
@@ -96,17 +97,32 @@ export function parseLifyManifest(input: unknown, appId: unknown, digest: unknow
     }
     keys.push('downloadPath')
   }
-  if (Object.keys(fields).length !== keys.length || keys.some(key => typeof fields[key] !== 'string')) {
+  const portal = lifyEndpoint(fields.portal, env)
+  const privateHttp = env === 'prod' && portal.protocol === 'http:'
+  if (privateHttp ? !portal.port || fields.allowPrivateHttp !== true : Object.hasOwn(fields, 'allowPrivateHttp')) {
+    throw new Error('Lify: invalid production HTTP approval')
+  }
+  if (Object.keys(fields).length !== keys.length + Number(privateHttp) || keys.some(key => typeof fields[key] !== 'string')) {
     throw new Error('Lify: missing or unexpected deployment fields')
   }
   for (const key of ['revision', 'clientId', 'audience']) {
     if (!/^[\w.-][\w.:-]{0,127}$/u.test(String(fields[key]))) throw new Error(`Lify: invalid ${key}`)
   }
-  const portal = lifyEndpoint(fields.portal, env)
   if (fields.api !== lifyApiRoot(portal.href)) throw new Error('Lify: API must use the selected Portal /api prefix')
   if (lifyEndpoint(fields.issuer, env).origin !== portal.origin) throw new Error('Lify: issuer must belong to Portal')
   if (createHash('sha256').update(JSON.stringify(input)).digest('hex') !== digest) throw new Error('Lify: unapproved deployment digest')
-  return Object.freeze(input as LifyManifest)
+  const manifest = Object.freeze(input as LifyManifest)
+  if (env === 'prod') checkRegistration(manifest)
+  return manifest
+}
+
+function checkRegistration(manifest: LifyManifest) {
+  const suffix = manifest.environment === 'prod' ? '' : '-' + manifest.environment
+  if (!manifest.verificationKey || manifest.clientId !== 'lify-desktop' + suffix || manifest.audience !== 'lify-api' + suffix
+    || new URL(manifest.portal).pathname !== '/' || new URL(manifest.issuer).pathname !== '/') {
+    throw new Error('Lify: incomplete Portal registration')
+  }
+  return manifest.verificationKey
 }
 
 /**
@@ -116,11 +132,16 @@ export function parseLifyManifest(input: unknown, appId: unknown, digest: unknow
  */
 export function loadLifyDeployment(env: NodeJS.ProcessEnv) {
   const target = env.LIFY_ENV
-  if (target !== 'dev' && target !== 'test' && target !== 'prod') throw new Error('Lify: LIFY_ENV must be dev, test or prod')
   if (target === 'prod' && (env.CI !== 'true' || env.LIFY_PROTECTED_RELEASE !== '1'
     || env.DSH_DESKTOP_UNSIGNED === '1' || env.DSH_DESKTOP_MACOS_SKIP_NOTARIZATION === '1')) {
     throw new Error('Lify: production requires a protected signed release job')
   }
+  return readPinnedDeployment(env)
+}
+
+function readPinnedDeployment(env: NodeJS.ProcessEnv) {
+  const target = env.LIFY_ENV
+  if (target !== 'dev' && target !== 'test' && target !== 'prod') throw new Error('Lify: LIFY_ENV must be dev, test or prod')
   if (!env.LIFY_CONFIG || !isAbsolute(env.LIFY_CONFIG)) throw new Error('Lify: set LIFY_CONFIG to an absolute deployment file path')
   const digest = env[`LIFY_${target.toUpperCase()}_SHA256`]
   const identity = lifyIdentities[target]
@@ -129,4 +150,31 @@ export function loadLifyDeployment(env: NodeJS.ProcessEnv) {
   const portals = readLifyPortals(env)
   if (!portals || new URL(manifest.portal).href !== portals[target]) throw new Error('Lify: Portal is not registered for this environment')
   return { identity, manifest, digest }
+}
+
+/**
+ * Validate public inputs offline without granting packaging permission.
+ * @param env - Desktop variables isolated from API credentials.
+ * @param all - Compare all three reviewed manifests and reject shared verification keys.
+ * @returns Redacted status for the deployment operator.
+ */
+export function deploymentPreflight(env: NodeJS.ProcessEnv, all = false) {
+  if (!env.LIFY_PORTALS || Object.keys(env).some(key => /^(API_|LIFY_(MOCK_|MODEL_|SIGNING_|PRIVATE_HTTP_|.*DATABASE_URL))/.test(key))) {
+    return 'failed:deployment-inputs'
+  }
+  try {
+    const keys = new Set<string>()
+    const inputs = all ? Object.keys(lifyIdentities).map(target => ({
+      ...env, LIFY_ENV: target, LIFY_CONFIG: env[`LIFY_${target.toUpperCase()}_CONFIG`] ?? '',
+    })) : [env]
+    for (const input of inputs) {
+      const { manifest } = readPinnedDeployment(input)
+      const key = checkRegistration(manifest)
+      if (keys.has(key)) return 'failed:verification-key'
+      keys.add(key)
+    }
+    return 'ok:desktop-deployment'
+  } catch {
+    return 'failed:deployment'
+  }
 }

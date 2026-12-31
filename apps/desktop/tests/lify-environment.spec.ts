@@ -9,7 +9,7 @@ import { preflight } from '../scripts/lify-preflight.ts'
 import { localProfiles } from '../scripts/lify-local.ts'
 import { verifyLifyPackage } from '../scripts/verify-lify-package.ts'
 import { createElectronBuilderConfig } from '../scripts/electron-builder-config.mjs'
-import { lifyIdentities, loadLifyDeployment, parseLifyManifest, type LifyEnvironment } from '../src/lify-environment.ts'
+import { deploymentPreflight, lifyIdentities, loadLifyDeployment, parseLifyManifest, type LifyEnvironment } from '../src/lify-environment.ts'
 import { resolveLifyProfile } from '../src/lify-profile.ts'
 import { lifyLocale } from '../src/lify-locale.ts'
 import { resolveDesktopLocale } from '../src/locale.ts'
@@ -28,6 +28,10 @@ function fixture(environment: LifyEnvironment = 'test') {
   const portal = portals[environment]
   const manifest = { environment, appId: identity.appId, portal, api: `${portal}api`, issuer: portal,
     revision: '1', clientId: `desktop-${environment}`, audience: `lify-${environment}`,
+    ...environment === 'prod' ? {
+      allowPrivateHttp: true, clientId: 'lify-desktop', audience: 'lify-api',
+      verificationKey: generateKeyPairSync('ed25519').publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
+    } : {},
     ...environment === 'dev' ? {} : { downloadPath: '/downloads/lify/' } }
   const path = join(home, 'deployment.json')
   writeFileSync(path, JSON.stringify(manifest))
@@ -262,4 +266,47 @@ it('reserves private Desktop and Chrome profiles for the approved local proxy on
   const daily = { ...value, portal: manifest.portal, issuer: manifest.portal, api: manifest.api }
   writeFileSync(source, JSON.stringify(daily))
   expect(() => localProfiles(join(home, 'other'), pin(daily), source)).toThrow()
+})
+
+it('pins private HTTP approval to a registered production manifest independently of release permission', () => {
+  const { env, manifest } = fixture('prod')
+  delete env.CI
+  expect(deploymentPreflight(env)).toBe('ok:desktop-deployment')
+  expect(() => loadLifyDeployment(env)).toThrow('protected')
+  expect(deploymentPreflight({ ...env, LIFY_SIGNING_KEY: 'secret' })).toMatch(/^failed/)
+  const { allowPrivateHttp: _approval, ...plain } = manifest
+  const defaultPort = 'http://172.16.2.4:80/'
+  for (const input of [plain, { ...manifest, portal: defaultPort, issuer: defaultPort, api: 'http://172.16.2.4/api' },
+    { ...manifest, allowPrivateHttp: 'true' }, { ...manifest, audience: 'lify-api-test' },
+    { ...manifest, issuer: manifest.portal + 'path' }, { ...fixture().manifest, allowPrivateHttp: true }]) {
+    expect(() => parseLifyManifest(input, input.appId, pin(input))).toThrow('Lify')
+  }
+  const portal = 'https://172.16.2.4:8443/'
+  const secure = { ...plain, portal, issuer: portal, api: portal + 'api' }
+  expect(parseLifyManifest(secure, secure.appId, pin(secure))).toEqual(secure)
+  const stale = { ...secure, allowPrivateHttp: true }
+  expect(() => parseLifyManifest(stale, stale.appId, pin(stale))).toThrow('approval')
+})
+
+it('refuses to share a verification key between reviewed deployments', () => {
+  const env: NodeJS.ProcessEnv = {}
+  let devKey = ''
+  let shared = {}
+  for (const target of ['dev', 'test', 'prod'] as const) {
+    const item = fixture(target)
+    const suffix = target === 'prod' ? '' : '-' + target
+    const input = { ...item.manifest, clientId: 'lify-desktop' + suffix, audience: 'lify-api' + suffix,
+      verificationKey: generateKeyPairSync('ed25519').publicKey.export({ format: 'der', type: 'spki' }).toString('base64') }
+    if (target === 'dev') devKey = input.verificationKey
+    if (target === 'test') shared = { ...input, verificationKey: devKey }
+    const prefix = 'LIFY_' + target.toUpperCase()
+    env.LIFY_PORTALS = item.env.LIFY_PORTALS
+    env[prefix + '_CONFIG'] = item.env.LIFY_CONFIG
+    env[prefix + '_SHA256'] = pin(input)
+    writeFileSync(item.env.LIFY_CONFIG!, JSON.stringify(input))
+  }
+  expect(deploymentPreflight(env, true)).toBe('ok:desktop-deployment')
+  writeFileSync(env.LIFY_TEST_CONFIG!, JSON.stringify(shared))
+  env.LIFY_TEST_SHA256 = pin(shared)
+  expect(deploymentPreflight(env, true)).toBe('failed:verification-key')
 })

@@ -224,6 +224,26 @@ it.each([
   expect(calls).toBe(1)
 })
 
+it('opens only the approved production HTTP authorization URL with a loopback callback', async () => {
+  const f = await fixture()
+  const portal = 'http://10.0.0.3:8082'
+  const manifest = {
+    environment: 'prod', appId: 'com.lify.desktop', portal, api: portal + '/api', issuer: portal,
+    clientId: 'lify-desktop', audience: 'lify-api', revision: '1', allowPrivateHttp: true,
+    verificationKey: f.profile.verificationKey!,
+  } as const
+  const open = vi.fn(async (_url: string) => {})
+  const account = await installLifyAccount({ ...f.profile, manifest, portal, environment: 'prod', mock: false },
+    { vault: memoryVault(), open, changed: vi.fn() })
+  onTestFinished(async () => { await account.dispose() })
+  await account.enterprise('start')
+  await vi.waitFor(() => { expect(open).toHaveBeenCalledOnce() })
+  const url = new URL(open.mock.calls[0]![0])
+  expect(url.origin).toBe(portal)
+  expect(url.searchParams.get('client_id')).toBe('lify-desktop')
+  expect(new URL(url.searchParams.get('redirect_uri')!).hostname).toBe('127.0.0.1')
+})
+
 it('rejects an unprotected production issuer without opening the browser', async () => {
   const f = await fixture()
   const open = vi.fn(async () => {})

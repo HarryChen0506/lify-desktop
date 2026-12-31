@@ -30,7 +30,7 @@
 ## 接下来
 
 1. 查看[模拟验收及脱敏样例](enterprise-acceptance.md)和[联调前待核对清单](../design/enterprise-api.md#联调前待核对)。[开发内网验收准备](enterprise-acceptance.md#开发内网验收准备)已覆盖两端离线预检、本机单层 Nginx、搜索健康检查及清理命令。[6.1-E 独立演练](enterprise-acceptance.md#61-e-本机独立演练)已在本机用虚构员工和隔离库验证，验收账号与临时凭证按批次重新生成。[6.1-F 本机环境核验](enterprise-acceptance.md#61-f-本机环境核验)、[6.1-G 本机认证与设备](enterprise-acceptance.md#61-g-本机认证与设备)、[6.1-H 本机模型网关、搜索与诊断](enterprise-acceptance.md#61-h-本机模型网关搜索与诊断)、[6.1-I 本机反馈与管理闭环](enterprise-acceptance.md#61-i-本机反馈与管理闭环)和[6.1-J 本机到期清理与调度](enterprise-acceptance.md#61-j-本机到期清理与调度)已完成。默认浏览器分发待人工复核。继续前按 J 手册和脱敏报告核对清理后批次。开发内网现场仍需核对运维调度、告警渠道和备份策略。
-2. 联调使用独立 MySQL、虚构员工和回环模拟供应商，不复用旧 Web 子系统。真实账号、模型联调与试点在两端完成且[传输保护](../design/environments.md#ip-直连与登录保护)通过后进行。普通 HTTP 仅用于受控测试身份和虚构数据。
+2. 联调使用独立 MySQL、虚构员工和回环模拟供应商，不复用旧 Web 子系统。[6.3 三环境接入](enterprise-acceptance.md#63-三环境接入)已完成本机验证。现场先核对三套配置及[生产 HTTP 例外](../design/environments.md#ip-直连与登录保护)，真实账号、供应商联调与试点另行安排。
 3. Windows 仍暂缓，不启动虚拟机。获准使用 Windows 主机后，先读[Windows 打包与签名说明](../../apps/desktop/windows-signing/README.md)，核对工具链及测试清单。x64 依次运行 `pnpm --dir apps/desktop run check:package win-x64 --unsigned` 和 `pnpm --dir apps/desktop run package:win:x64:unsigned`，ARM64 使用对应架构。复验并装、快捷方式、卸载注册、会话隔离、升级和回退，正式签名包另验。
 
 代码入口在 `apps/desktop/`。环境校验和目录选择见 `src/lify-environment.ts`、`src/lify-profile.ts`，主进程与 Host 配置见 `src/main.ts`，打包和归档检查见 `scripts/package-target.ts`、`scripts/electron-builder-config.mjs`、`scripts/verify-lify-package.ts`。快速回归可执行 `pnpm exec vitest run apps/desktop/tests/lify-environment.spec.ts apps/desktop/tests/lify-development.spec.ts`。

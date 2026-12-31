@@ -23,7 +23,7 @@
 
 ## 企业登录开发准备
 
-日常开发用 `pnpm run dev`。未指定企业清单的普通 dev 保留原工作区入口。显式模拟、指定 `LIFY_CONFIG` 的 dev、源码 test 和安装包走企业欢迎页。企业登录页没有 API Key、跳过或官方账号入口。已安装应用只接受随包清单。环境身份不一致或生产入口缺少 HTTPS 时阻止发起登录。真实 Portal 接口和传输保护尚未验收，普通 HTTP 仅限受控测试身份。
+日常开发用 `pnpm run dev`。未指定企业清单的普通 dev 保留原工作区入口。显式模拟、指定 `LIFY_CONFIG` 的 dev、源码 test 和安装包走企业欢迎页。企业登录页没有 API Key、跳过或官方账号入口。已安装应用只接受随包清单。环境身份不一致或生产 HTTP 缺少[显式授权](../design/environments.md#ip-直连与登录保护)时阻止发起登录。
 
 从仓库根目录启动模拟服务和桌面窗口。模拟开关默认关闭，仅源码 dev 接受值 `1`，直接运行下列命令不会改变后续普通启动。
 
@@ -119,13 +119,15 @@ Windows 覆盖率分片各自创建临时目录，使用 `icacls /inheritance:e`
 
 日常执行 `pnpm run dev`。未登记地址时也能开发界面。将三套 Portal 入口登记在本机 `apps/desktop/.lify/portals.json`，或用 `LIFY_PORTALS` 指定绝对路径。文件是包含 `dev`、`test`、`prod` 三个字符串字段的 JSON 对象，每个值包含协议、地址、显式端口和入口路径。使用三个不同的主机，开发环境可用 `localhost` 或 `127.0.0.1`。该目录由 Git 忽略，新机器须另行配置。源码启动将所选入口和同源 API 根地址分别通过 `LIFY_PORTAL` 和 `LIFY_API` 传给 Host。未配置下载路径时，“关于”不显示下载入口。修改后重启主进程。
 
-企业打包必须同时提供注册表、`LIFY_ENV`、`LIFY_CONFIG` 指向的单环境 JSON 文件绝对路径和对应的审核摘要。源码联调也可以加载完整清单。清单只允许以下字段，均为字符串。
+企业打包必须同时提供注册表、`LIFY_ENV`、`LIFY_CONFIG` 指向的单环境 JSON 文件绝对路径和对应的审核摘要。源码联调也可以加载完整清单。清单只允许以下字段，除授权布尔值外均为字符串。
 
 | 字段 | 取值 |
 | --- | --- |
 | `environment`、`appId` | `dev` 对应 `com.lify.desktop.dev`，`test` 对应 `com.lify.desktop.test`，`prod` 对应 `com.lify.desktop` |
 | `revision`、`clientId`、`audience` | 配置版本、Portal 登记的桌面公开客户端和目标服务标识 |
 | `portal`、`issuer`、`api` | 已登记的 Portal 入口、与其同源的签发方地址和同源 `/api` 根地址。API 不带末尾斜线，禁止凭证、查询串和片段 |
+| `verificationKey` | 该环境独立的 Ed25519 公钥，使用 SPKI DER 的标准 Base64。生产和部署预检必填 |
+| `allowPrivateHttp` | 仅生产 HTTP 必填，值为布尔值 `true`。其他清单省略 |
 | `downloadPath` | 当前三套清单均省略该字段。分发方案待定。测试和生产保留可选的同源目录路径，必须以斜线开头和结尾，不接受空值或外部链接 |
 
 审核人员核对清单后，在可信机器执行以下命令，得到按文件键序压缩 JSON 的 SHA-256。将结果单独保存到对应发布任务的 `LIFY_DEV_SHA256`、`LIFY_TEST_SHA256` 或 `LIFY_PROD_SHA256`。构建任务不得从待打包文件自行生成审核值。
@@ -134,7 +136,17 @@ Windows 覆盖率分片各自创建临时目录，使用 `icacls /inheritance:e`
 node --input-type=module -e 'import {readFileSync} from "node:fs"; import {createHash} from "node:crypto"; console.log(createHash("sha256").update(JSON.stringify(JSON.parse(readFileSync(process.env.LIFY_CONFIG,"utf8")))).digest("hex"))'
 ```
 
-配置完成后，在 Apple Silicon 上执行 `pnpm --dir apps/desktop run check:package mac-arm64 --unsigned` 预检，执行 `pnpm --dir apps/desktop run package:mac:arm64:unsigned` 生成内部测试包。Windows x64 对应 `win-x64` 和 `package:win:x64:unsigned`。完整打包前先停止源码监听，或在独立的工作区副本打包。打包脚本用锁定版本 Electron 自带的校验表验证缓存，缓存未命中时仍需下载对应架构的压缩包。
+在独立进程设置 `LIFY_PORTALS` 注册表绝对路径，按下表准备三个清单绝对路径及各自审核摘要。以注册表对应的入口根地址为 `portal` 和 `issuer`，以同源的 `/api` 为 `api`。只交付公钥，禁止向 Desktop 注入 API 服务端配置。
+
+| 清单路径变量 | NODE_ENV | clientId | audience |
+| --- | --- | --- | --- |
+| LIFY_DEV_CONFIG | development | lify-desktop-dev | lify-api-dev |
+| LIFY_TEST_CONFIG | test | lify-desktop-test | lify-api-test |
+| LIFY_PROD_CONFIG | production | lify-desktop | lify-api |
+
+运行 `node --import tsx/esm apps/desktop/scripts/lify-preflight.ts --all-deployments` 核对三套身份、独立入口、公钥和摘要。单套检查用 `--deployment`，指定 `LIFY_ENV`、`LIFY_CONFIG`、注册表和对应摘要。成功输出 `ok:desktop-deployment`。Portal 在各自独立进程用相同清单与摘要运行 `node apps/api/src/modules/lify-desktop/preflight.js --deployment` 核对实际配置及密钥对。两端均只读本机文件，预检不会授予生产打包权限。
+
+测试配置完成后，在 Apple Silicon 上执行 `pnpm --dir apps/desktop run check:package mac-arm64 --unsigned` 预检，执行 `pnpm --dir apps/desktop run package:mac:arm64:unsigned` 生成内部测试包。Windows x64 对应 `win-x64` 和 `package:win:x64:unsigned`。完整打包前先停止源码监听，或在独立的工作区副本打包。打包脚本用锁定版本 Electron 自带的校验表验证缓存，缓存未命中时仍需下载对应架构的压缩包。
 
 签名构建沿用[平台签名配置](../../apps/desktop/packaging/README.md)，将 `DSH_DESKTOP_APP_ID` 设为所选环境的 ID，移除上游更新源与强制升级策略。生产仅允许受保护任务在干净提交上设置 `CI=true` 和 `LIFY_PROTECTED_RELEASE=1`，使用签名包且 macOS 不可跳过公证。任务权限、签名凭证和审核摘要由发布系统保护，环境变量本身不能证明授权。
 
