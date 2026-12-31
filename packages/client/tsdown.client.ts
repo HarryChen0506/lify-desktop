@@ -468,7 +468,7 @@ function staticManifestConfig(id: string, packageDir: string, entry: string): Us
         return { ...url, url: marker }
       }
       const result = transform({ filename: file, code: await readFile(file), minify: true,
-        ...(file.endsWith('.module.css') ? { cssModules: { pattern: '[hash]_[local]' } } : {}),
+        ...(file.endsWith('.module.css') ? { projectRoot: REPOSITORY_ROOT, cssModules: { pattern: '[hash]_[local]' } } : {}),
         visitor: {
           Url: rewrite,
           Image(image) {
@@ -1328,7 +1328,7 @@ function clientConfig(
     const { code, exports } = transform({
       filename: fileId,
       code: stylesheetAssets.prepare(source),
-      ...cssModules ? { cssModules: { pattern: '[hash]_[local]' } } : {},
+      ...cssModules ? { projectRoot: REPOSITORY_ROOT, cssModules: { pattern: '[hash]_[local]' } } : {},
       minify: true,
       ...stylesheetAssets.options,
     })

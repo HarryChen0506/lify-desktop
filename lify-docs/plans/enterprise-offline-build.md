@@ -44,8 +44,24 @@ pnpm run lify:offline:prepare --config "$CONFIG" --version "$V1" --material "$MA
 pnpm run lify:offline:accept --previous "$PREVIOUS" --candidate "$CANDIDATE"
 ```
 
+## 同版本复验
+
+在同一台 Mac 上使用相同的 Git 提交、源码改动、工具链、合成配置、构建版本和材料。先设置 `VERSION`，保证它高于 `PREVIOUS` 对应的版本。顺序执行两轮。将 `LEFT` 和 `RIGHT` 分别设为命令打印的不同批次目录，指向含有 `build.json` 的目录。
+
+```sh
+pnpm run lify:offline:package --retain --config "$CONFIG" --version "$VERSION" --material "$MATERIAL"
+pnpm run lify:offline:release --retain --config "$CONFIG" --version "$VERSION" --material "$MATERIAL" --previous "$PREVIOUS"
+pnpm run lify:offline:compare --left "$LEFT" --right "$RIGHT"
+```
+
+`--retain` 在每个批次的 `runtime/desktop-packages/` 保存实际工作区包，在 `runtime/addon.tgz` 保存本轮原生包。比较需要两轮都保留这些文件。源码树标识由独立副本应用跟踪文件差异后的 Git 索引计算，可区分同一提交的不同改动。单独的 `prepare` 没有安装包，不能用于这项比较。
+
+工具核对各轮 DMG 及其校验文件、包清单、各包原始字节和锁内 SHA-512，比较提交、源码树、Node、pnpm、Electron、材料校验清单、版本及完整运行时锁。输入缺失或损坏时命令失败。两轮有效但存在差异时，查看新比较批次内 `comparison.json` 的 `differences`、`changed` 和 `nativeEqual`。同名包的 `files` 列出成员内容变化。若只有归档元数据或压缩方式改变，即使该列表为空也不通过。
+
+`equal` 仅判定依赖构建是否可复现。另看 `asarEqual` 及各轮镜像摘要，分别判断应用归档和分发容器是否一致。安装、升级和回退仍须核对 `installation.json`。保留原始包及报告仅用于本机复核，不提交到 Git。
+
 ## 判定与留存
 
-两轮命令均须正常退出。比对两份 `audit.json` 的源码版本、工作区锁、pnpm 和 Electron 版本，以及 `runtime/` 中的包集合与运行时锁。外部包的完整性和依赖边必须一致。本地重打的包按各轮清单分别校验。两份 DMG 各自通过 SHA-256 检查，版本不同，摘要分别记录。`build.json` 只说明镜像已生成，安装闭环还须有 `installation.json`。
+两轮命令均须正常退出。比对两份 `audit.json` 的源码版本、工作区锁、pnpm 和 Electron 版本，以及 `runtime/` 中的包集合与运行时锁。外部包的完整性和依赖边必须一致。本地重打的包按各轮清单分别校验。两份 DMG 各自通过 SHA-256 检查，摘要分别记录。`build.json` 只说明镜像已生成，安装闭环还须有 `installation.json`。
 
 退出后清理临时副本和安装目录。若卸载挂载卷失败，先核对本轮挂载点并卸载，再处理残留目录。保留批次材料、摘要、运行时锁、镜像和脱敏结果供本机复核，均不提交。正式签名、公证、受管终端、Windows、真实内网和业务数据迁移另行验收。

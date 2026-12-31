@@ -198,6 +198,19 @@ async function loadImport(plugin: BundlePlugin, context: PluginContext, source: 
 }
 
 describe('client bundle CSS Modules', () => {
+  it('hashes the package-qualified path independently of the checkout directory', async () => {
+    const file = 'packages/client/locale/src/client/LanguageRow.module.css'
+    const root = join(import.meta.dirname, '../packages/client/locale')
+    const output = await loadImport(browserPlugins(root)('dsh-css-modules-inline'), recordingContext(),
+      './LanguageRow.module.css', join(root, 'src/client/index.ts'))
+    const css = stylesheetText(output, reference => reference)
+    const compile = (filename: string) => transform({
+      filename, code: Buffer.from('.row { display: flex; }'), cssModules: { pattern: '[hash]_[local]' },
+    }).exports!.row!.name
+    expect(css).toContain('.' + cssIdentifier(compile(file)) + '{')
+    expect(css).not.toContain('.' + cssIdentifier(compile(file.replace('/locale/', '/other/'))) + '{')
+  })
+
   it('registers the source stylesheet as a watch dependency', async () => {
     const root = await assetPackage({})
     const stylesheet = join(root, 'Fixture.module.css')

@@ -52,6 +52,12 @@ it('builds from fixed installed sources with network APIs blocked and includes M
     'Images/chromeLeft.avif', 'Images/lighthouse_logo.svg',
     'LICENSE', 'third_party/codemirror/package/LICENSE', 'third_party/wasmparser/package/LICENSE',
   ]) expect((await readFile(join(root, path))).length, path).toBeGreaterThan(0)
+  const chunks = (await readdir(join(root, 'chunks'))).filter(name => name.endsWith('.js'))
+  expect(chunks.length).toBeGreaterThan(0)
+  for (const chunk of chunks) {
+    const code = await readFile(join(root, 'chunks', chunk), 'utf8')
+    expect(/dsh-devtools:css:(?:\/|[a-z]:[\\/]|\.\.\/)/iu.test(code), chunk).toBe(false)
+  }
   const html = await readFile(join(root, 'devtools_app.html'), 'utf8')
   expect(html).not.toContain('chrome-devtools-frontend.appspot.com')
   expect(html).not.toContain('importmap')

@@ -5,6 +5,7 @@ import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, readdirSync
 import { homedir, tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { unpackedDesktopPaths } from '../desktop-build-paths.mjs'
 import { loadLifyDeployment } from '../../src/lify-environment.ts'
 import { inspect, exportMaterial, importMaterial } from './material.ts'
 import { sha256, verifyArchives } from './inputs.ts'
@@ -19,12 +20,13 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     version: { type: 'string' }, config: { type: 'string' }, previous: { type: 'string' },
+    retain: { type: 'boolean' }, left: { type: 'string' }, right: { type: 'string' },
     material: { type: 'string' }, candidate: { type: 'string' }, legacy: { type: 'boolean' },
   },
 })
 const [action] = positionals
-if (!action || positionals.length !== 1 || !['audit', 'export', 'verify', 'prepare', 'package', 'accept', 'release'].includes(action)) {
-  throw new Error('offline: expected audit, export, verify, prepare, package, accept or release')
+if (!action || positionals.length !== 1 || !['audit', 'export', 'verify', 'prepare', 'package', 'accept', 'release', 'compare'].includes(action)) {
+  throw new Error('offline: expected audit, export, verify, prepare, package, accept, release or compare')
 }
 if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('offline: macOS ARM64 required')
 if (process.env.LIFY_ENV && process.env.LIFY_ENV !== 'test') throw new Error('offline: Test only')
@@ -51,15 +53,17 @@ function command(program: string, args: string[], cwd = root): string {
 function cloneDirectory(from: string, to: string): void {
   command('/bin/cp', ['-cR', from, to])
 }
-function snapshot(directories: string[]): void {
+function snapshot(directories: string[]): string {
   command('git', ['clone', '--quiet', '--local', '--no-hardlinks', root, source])
   const diff = execFileSync('git', ['diff', '--binary', 'HEAD', '--'], { cwd: root, env, maxBuffer: 32 * 1024 * 1024 })
-  if (diff.length) execFileSync('git', ['apply', '-'], { input: diff, cwd: source, env })
+  if (diff.length) execFileSync('git', ['apply', '--index', '-'], { input: diff, cwd: source, env })
+  const tree = command('git', ['write-tree'], source)
   for (const dir of directories) {
     const modules = join(root, dir, 'node_modules')
     if (existsSync(modules)) cloneDirectory(modules, join(source, dir, 'node_modules'))
   }
   if (sha256(join(source, 'pnpm-lock.yaml')) !== sha256(lock)) throw new Error('offline: checkout lock mismatch')
+  return tree
 }
 function report(file: string, value: object): void {
   writeFileSync(join(batch, file + '.json'), JSON.stringify(value, null, 2) + '\n')
@@ -67,6 +71,14 @@ function report(file: string, value: object): void {
 async function run(): Promise<void> {
   console.log('Lify offline output', batch)
   mkdirSync(home)
+  if (action === 'compare') {
+    if (!values.left || !values.right) throw new Error('offline: supply --left and --right')
+    const { compareBuilds } = await import('./compare.ts')
+    const comparison = compareBuilds(resolve(values.left), resolve(values.right))
+    report('comparison', comparison)
+    if (!comparison.equal) throw new Error('offline: build differences recorded in comparison.json')
+    return
+  }
   const revision = command('git', ['rev-parse', 'HEAD'])
   const pnpm = command('pnpm', ['--version'])
   if (require('../../../../package.json').packageManager !== 'pnpm@' + pnpm) throw new Error('offline: pnpm version mismatch')
@@ -105,7 +117,7 @@ async function run(): Promise<void> {
   env.LIFY_CONFIG = resolve(values.config, 'test.json')
   env.LIFY_TEST_SHA256 = readFileSync(resolve(values.config, 'test.sha256'), 'utf8').trim()
   loadLifyDeployment(env)
-  snapshot(directories)
+  const sourceTree = snapshot(directories)
   const isolated = join(source, 'apps/desktop/.desktop-build')
   mkdirSync(offline, { recursive: true })
   if (values.material) renameSync(input, join(offline, 'cache'))
@@ -128,17 +140,27 @@ async function run(): Promise<void> {
   mkdirSync(runtime)
   copyFileSync(join(offline, 'pnpm-lock.yaml'), join(runtime, 'pnpm-lock.yaml'))
   copyFileSync(join(target, 'package-set/desktop-packages.json'), join(runtime, 'desktop-packages.json'))
-  const evidence = { revision, dirty, version: values.version, runtimeLock: sha256(join(runtime, 'pnpm-lock.yaml')) }
+  if (values.retain) {
+    cloneDirectory(join(target, 'package-set/desktop-packages'), join(runtime, 'desktop-packages'))
+    copyFileSync(join(offline, 'addon.tgz'), join(runtime, 'addon.tgz'))
+  }
+  const evidence = {
+    revision, dirty, sourceTree, node: process.version, pnpm, electron: version, version: values.version,
+    runtimeLock: sha256(join(runtime, 'pnpm-lock.yaml')),
+    packageSet: sha256(join(runtime, 'desktop-packages.json')), materials: sha256(join(material, 'SHA256SUMS')),
+  }
   if (action === 'prepare') {
     report('prepare', evidence)
     return
   }
   const file = 'Lify-Test-' + values.version + '-mac-arm64-unsigned.dmg'
   const candidate = join(batch, file)
-  copyFileSync(join(target, 'lify/test/unsigned-artifacts', file), candidate)
+  const artifacts = join(target, 'lify/test/unsigned-artifacts')
+  copyFileSync(join(artifacts, file), candidate)
+  const { resources } = unpackedDesktopPaths(artifacts, 'mac-arm64', 'Lify Test')
   const digest = sha256(candidate)
   writeFileSync(candidate + '.sha256', digest + '  ' + basename(candidate) + '\n')
-  report('build', { ...evidence, digest })
+  report('build', { ...evidence, digest, asar: sha256(join(resources, 'app.asar')) })
   if (action === 'release' && values.previous) {
     const { accept } = await import('./accept.ts')
     report('installation', await accept(resolve(values.previous), candidate, values.legacy === true, (app) => {

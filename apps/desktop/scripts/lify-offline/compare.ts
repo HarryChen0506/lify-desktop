@@ -1,0 +1,104 @@
+/** Compare isolated Test builds without removing local integrity records from the lock. */
+import { createHash } from 'node:crypto'
+import { readFileSync, realpathSync } from 'node:fs'
+import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+import yaml from 'js-yaml'
+import { list } from 'tar'
+import { z } from 'zod'
+import { DESKTOP_PACKAGES_DIR, readDesktopCorePackageSet, verifyDesktopCorePackageSet } from '../../src/core-package-set.ts'
+import { sha256 } from './inputs.ts'
+
+const digest = z.string().regex(/^[a-f0-9]{64}$/u)
+const buildSchema = z.object({
+  electron: z.string().min(1), pnpm: z.string().min(1),
+  revision: z.string().min(1), sourceTree: z.string().min(1), node: z.string().min(1), materials: digest,
+  version: z.string().regex(/^[0-9A-Za-z.+_-]+$/u), packageSet: digest, runtimeLock: digest, digest, asar: digest,
+})
+const lockSchema = z.object({
+  packages: z.record(z.string(), z.object({ resolution: z.object({ integrity: z.string() }) })),
+  snapshots: z.record(z.string(), z.unknown()),
+})
+
+function readBuild(directory: string) {
+  const build = buildSchema.parse(JSON.parse(readFileSync(join(directory, 'build.json'), 'utf8')))
+  const runtime = join(directory, 'runtime')
+  const file = 'Lify-Test-' + build.version + '-mac-arm64-unsigned.dmg'
+  const image = join(directory, file)
+  if (sha256(image) !== build.digest || readFileSync(image + '.sha256', 'utf8').trim() !== build.digest + '  ' + file) {
+    throw new Error('offline: image checksum mismatch')
+  }
+  const lockPath = join(runtime, 'pnpm-lock.yaml')
+  if (sha256(lockPath) !== build.runtimeLock || sha256(join(runtime, 'desktop-packages.json')) !== build.packageSet) {
+    throw new Error('offline: runtime evidence mismatch')
+  }
+  const lock = lockSchema.parse(yaml.load(readFileSync(lockPath, 'utf8')))
+  const version = readDesktopCorePackageSet(runtime).packages.find(record => record.name === '@deepseek-ai/dsh')!.version
+  const { packages } = verifyDesktopCorePackageSet(runtime, version)
+  function verifyLocal(key: string, integrity: string): void {
+    if (!Object.hasOwn(lock.snapshots, key) || lock.packages[key]?.resolution.integrity !== integrity) {
+      throw new Error('offline: inconsistent local lock record ' + key)
+    }
+  }
+  for (const record of packages) verifyLocal(record.name + '@file:' + DESKTOP_PACKAGES_DIR + '/' + record.file, record.integrity)
+  const addon = readFileSync(join(runtime, 'addon.tgz'))
+  const native = 'sha512-' + createHash('sha512').update(addon).digest('base64')
+  verifyLocal('@deepseek-ai/node-addon-system-darwin-arm64@file:addon.tgz', native)
+  return { build, runtime, packages, native, snapshots: Object.keys(lock.snapshots).length }
+}
+
+function members(file: string) {
+  const hashes = new Map<string, string>()
+  list({ file, strict: true, sync: true, onReadEntry(entry) {
+    if (hashes.has(entry.path)) throw new Error('offline: duplicate tar member ' + entry.path)
+    const hash = createHash('sha256')
+    entry.on('data', chunk => hash.update(chunk))
+    entry.on('end', () => { hashes.set(entry.path, hash.digest('hex')) })
+  } })
+  return hashes
+}
+
+/**
+ * Identify changed member contents without extracting any archive paths.
+ * @param left - First package archive.
+ * @param right - Second package archive.
+ * @returns Added, missing or changed files. An empty list still permits archive metadata differences.
+ */
+export function changedMembers(left: string, right: string): string[] {
+  const a = members(left)
+  const b = members(right)
+  return [...new Set([...a.keys(), ...b.keys()])].sort().filter(path => a.get(path) !== b.get(path))
+}
+
+/**
+ * Require matching inputs and byte-identical package sets and locks. DMG and ASAR digests are reported separately.
+ * @param left - First retained package or release batch.
+ * @param right - Independent second batch.
+ * @returns Comparison to persist before failing the gate.
+ */
+export function compareBuilds(left: string, right: string) {
+  if (realpathSync(left) === realpathSync(right)) throw new Error('offline: expected distinct batches')
+  const a = readBuild(left)
+  const b = readBuild(right)
+  const fields = ['revision', 'sourceTree', 'version', 'node', 'pnpm', 'electron', 'materials', 'packageSet', 'runtimeLock'] as const
+  const differences = fields.filter(field => a.build[field] !== b.build[field])
+  const records = (batch: typeof a) => new Map(batch.packages.map(record => [record.name, record]))
+  const first = records(a)
+  const second = records(b)
+  const changed = []
+  for (const name of new Set([...first.keys(), ...second.keys()])) {
+    const x = first.get(name)
+    const y = second.get(name)
+    if (x && y && isDeepStrictEqual(x, y)) continue
+    const files = x && y
+      ? changedMembers(join(a.runtime, DESKTOP_PACKAGES_DIR, x.file), join(b.runtime, DESKTOP_PACKAGES_DIR, y.file))
+      : undefined
+    changed.push({ name, left: x?.integrity, right: y?.integrity, files })
+  }
+  const nativeEqual = a.native === b.native
+  return {
+    equal: differences.length === 0 && changed.length === 0 && nativeEqual,
+    differences, changed, nativeEqual, packages: [first.size, second.size], snapshots: [a.snapshots, b.snapshots],
+    asarEqual: a.build.asar === b.build.asar, builds: [a.build, b.build],
+  }
+}

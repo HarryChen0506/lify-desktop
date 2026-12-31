@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { compareBuilds } from '../scripts/lify-offline/compare.ts'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -120,3 +122,56 @@ it('refuses corrupt or non-increasing Test images before mounting', async () => 
   writeFileSync(image, 'changed')
   await expect(accept(image, image, false)).rejects.toThrow(/equal/u)
 })
+
+function batch(content = 'original', sourceTree = 'source', native = 'native') {
+  const root = temporary()
+  const runtime = join(root, 'runtime')
+  const archives = join(runtime, 'desktop-packages')
+  mkdirSync(archives, { recursive: true })
+  const integrity = (file: string) => 'sha512-' + createHash('sha512').update(readFileSync(file)).digest('base64')
+  const packages: Record<string, object> = {}
+  const records = ['dsh', 'dsh-desktop-host'].map((id) => {
+    const name = '@deepseek-ai/' + id
+    const file = id + '.tgz'
+    const path = join(archives, file)
+    writeFileSync(join(root, 'client.js'), id === 'dsh' ? content : 'host')
+    create({ cwd: root, file: path, sync: true, gzip: true, portable: true, noMtime: true }, ['client.js'])
+    packages[name + '@file:desktop-packages/' + file] = { resolution: { integrity: integrity(path) } }
+    return { name, version: '1.0.0', file, integrity: integrity(path), bytes: readFileSync(path).length }
+  })
+  const addon = join(runtime, 'addon.tgz')
+  writeFileSync(addon, native)
+  packages['@deepseek-ai/node-addon-system-darwin-arm64@file:addon.tgz'] = { resolution: { integrity: integrity(addon) } }
+  const lock = join(runtime, 'pnpm-lock.yaml')
+  const manifest = join(runtime, 'desktop-packages.json')
+  writeFileSync(lock, JSON.stringify({ packages, snapshots: packages }))
+  writeFileSync(manifest, JSON.stringify({ schemaVersion: 1, packages: records }))
+  const file = 'Lify-Test-1.0.0-mac-arm64-unsigned.dmg'
+  const image = join(root, file)
+  writeFileSync(image, 'image')
+  writeFileSync(image + '.sha256', sha256(image) + '  ' + file)
+  writeFileSync(join(root, 'build.json'), JSON.stringify({
+    revision: 'commit', sourceTree, node: '26', pnpm: '11', electron: '44', version: '1.0.0', materials: '0'.repeat(64),
+    packageSet: sha256(manifest), runtimeLock: sha256(lock), digest: sha256(image), asar: '1'.repeat(64),
+  }))
+  return root
+}
+
+it('requires distinct batches with matching source trees, native archives and exact runtime locks', () => {
+  const first = batch()
+  expect(() => compareBuilds(first, first)).toThrow(/distinct/u)
+  expect(compareBuilds(first, batch()).equal).toBe(true)
+  expect(compareBuilds(first, batch('original', 'changed')).equal).toBe(false)
+  expect(compareBuilds(first, batch('original', 'source', 'changed'))).toMatchObject({ equal: false, nativeEqual: false })
+  expect(compareBuilds(first, batch('changed'))).toMatchObject({
+    equal: false, differences: ['packageSet', 'runtimeLock'], changed: [{ name: '@deepseek-ai/dsh', files: ['client.js'] }],
+  })
+})
+
+it.each(['runtime/desktop-packages/dsh.tgz', 'runtime/addon.tgz', 'runtime/pnpm-lock.yaml', 'Lify-Test-1.0.0-mac-arm64-unsigned.dmg'])(
+  'refuses modified evidence in %s', (path) => {
+    const second = batch()
+    writeFileSync(join(second, path), 'tampered')
+    expect(() => compareBuilds(batch(), second)).toThrow(/integrity|inconsistent|mismatch/u)
+  },
+)

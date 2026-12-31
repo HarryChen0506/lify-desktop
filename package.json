@@ -37,6 +37,7 @@
     "lify:offline:prepare": "node --import tsx/esm apps/desktop/scripts/lify-offline/run.ts prepare",
     "lify:offline:package": "node --import tsx/esm apps/desktop/scripts/lify-offline/run.ts package",
     "lify:offline:accept": "node --import tsx/esm apps/desktop/scripts/lify-offline/run.ts accept",
+    "lify:offline:compare": "node --import tsx/esm apps/desktop/scripts/lify-offline/run.ts compare",
     "lify:offline:release": "node --import tsx/esm apps/desktop/scripts/lify-offline/run.ts release",
     "dev": "pnpm --filter @deepseek-ai/dsh-desktop run dev --watch",
     "start": "pnpm run start:desktop",
