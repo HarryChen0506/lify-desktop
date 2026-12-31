@@ -216,6 +216,7 @@ it('only exposes enterprise actions to the owning welcome frame', async () => {
   await openWelcomeWindow(resolveDesktopLocale('zh-CN'), {
     mock: true, enterprise: async () => ({ phase: 'idle' }), support: async () => ({ status: 'denied' }),
   })
+  expect(window.show).not.toHaveBeenCalled()
   expect([...electron.handlers.keys()]).toEqual([WELCOME_IPC.support, WELCOME_IPC.enterprise])
   expect(() => electron.handlers.get(WELCOME_IPC.support)!({}, {})).toThrow('unowned frame')
   const own = { sender: window.webContents, senderFrame: window.webContents.mainFrame }

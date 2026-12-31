@@ -3,11 +3,12 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Welcome } from '../src/client/WelcomePage.tsx'
+import { EnterprisePage } from '../src/client/EnterpriseWelcome.tsx'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { lifyLocale } from '../src/lify-locale.ts'
 import { resolveDesktopLocale } from '../src/locale.ts'
 import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
-import type { WelcomeSaveResult, WelcomeNotice } from '../src/welcome-api.ts'
+import type { EnterpriseView, EnterpriseWelcome, WelcomeSaveResult, WelcomeNotice } from '../src/welcome-api.ts'
 
 const html = readFileSync(join(import.meta.dirname, '../renderer/welcome.html'), 'utf8')
 afterEach(cleanup)
@@ -47,6 +48,25 @@ function mount(language = 'zh-CN', takeNotice = vi.fn<() => Promise<WelcomeNotic
   }
   return { document, api, input, button, enterKey, submit, copy, unmount: mounted.unmount, stopAccount }
 }
+
+it.each(['zh-CN', 'en'])('shows workspace progress before making account actions available in %s', async (language) => {
+  const signedIn = { phase: 'signedIn', name: 'Demo', department: 'Team' } as const
+  let update: (view: EnterpriseView) => void
+  const api: EnterpriseWelcome = {
+    ...lifyLocale(resolveDesktopLocale(language), 'Lify Dev'), mock: true,
+    enterprise: async () => ({ ...signedIn, entering: true }),
+    subscribe(receive) { update = receive; return () => {} },
+    support: async () => ({ status: 'denied' }),
+  }
+  render(<EnterprisePage api={api} />)
+  await screen.findByRole('heading', { name: language === 'zh-CN' ? '正在进入工作区…' : 'Opening workspace…' })
+  expect(screen.getByText('Demo · Team')).toBeTruthy()
+  expect(screen.queryAllByRole('button')).toHaveLength(0)
+  act(() => { update(signedIn) })
+  expect(screen.getByRole('button', { name: language === 'zh-CN' ? '切换账号' : 'Switch account' })).toBeTruthy()
+  act(() => { update({ phase: 'error', reason: 'workspace' }) })
+  expect(screen.getByRole('button', { name: language === 'zh-CN' ? '退出登录' : 'Sign out' })).toBeTruthy()
+})
 
 describe('desktop welcome presentation', () => {
   it('keeps the Test label visible while entering a key', async () => {

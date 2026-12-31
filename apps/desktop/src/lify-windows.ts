@@ -24,6 +24,7 @@ import type { resolveLifyProfile } from './lify-profile.ts'
 type Account = Awaited<ReturnType<typeof installLifyAccount>>
 interface Runtime {
   focusAccount(feedback?: boolean): void
+  workspaceShown(): void
   lastClosed(): void
   background: ReturnType<typeof lifyBackground>
   node: string
@@ -257,7 +258,9 @@ export function enterpriseWindows(profile: ReturnType<typeof resolveLifyProfile>
     contents.on('before-mouse-event', (_event, input) => { if (input.type === 'mouseDown') void account.activity() })
     if (!local) await window.loadURL(SCHEME + '://app/')
     else await window.loadFile(join(app.getAppPath(), 'renderer', 'welcome.html'))
-    if (authorized(value) && !window.isDestroyed()) window.show()
+    if (!authorized(value) || window.isDestroyed()) return
+    window.show()
+    if (!local) runtime.workspaceShown()
   }
 
   function transition(online?: boolean, clear = false, local = false, visible = true) {

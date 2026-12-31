@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EnterpriseView, EnterpriseWelcome } from '../welcome-api.ts'
 
 const zh = {
+  entering: '正在进入工作区…',
   interrupted: '工作区中断时间', review: '外部操作可能已生效。请先检查任务进度，未完成的操作不会自动重试。',
   preferences: '后台运行与通知',
   local: '本地会话与草稿', open: '新建工作区窗口', clearLabel: '退出时清除此账号在本机的应用数据', clearAction: '清除并退出',
@@ -31,6 +32,7 @@ const zh = {
   invalid: '无法验证登录结果，请重新授权。', network: '无法完成验证，请检查企业网络后重新登录。',
 }
 const en: Record<keyof typeof zh, string> = {
+  entering: 'Opening workspace…',
   interrupted: 'Workspace interrupted', review: 'External changes may persist. Check progress before retrying. Interrupted actions will not retry automatically.',
   preferences: 'Background and notifications',
   local: 'Local conversations and draft', open: 'New workspace window', clearLabel: 'Remove this account’s app data on this device', clearAction: 'Remove data and sign out',
@@ -84,7 +86,8 @@ export function EnterprisePage({ api }: { api: EnterpriseWelcome }) {
     }).catch(() => { if (pending) setView({ phase: 'error', reason: 'network' }) })
     return () => { pending = false; stop() }
   }, [api])
-  useEffect(() => { setClear(false); actions.current?.querySelector('button')?.focus() }, [view.phase])
+  const entering = view.phase === 'signedIn' && view.entering
+  useEffect(() => { setClear(false); actions.current?.querySelector('button')?.focus() }, [view.phase, entering])
   useEffect(() => {
     if (view.feedback) setPanel('feedback')
     else setPanel(undefined)
@@ -109,14 +112,14 @@ export function EnterprisePage({ api }: { api: EnterpriseWelcome }) {
       : <main className="welcome" aria-labelledby="auth-status">
         <img className="brand" src="assets/welcome-brand.svg" alt={api.messages.welcomeBrand} width="112" height="40" />
         <section id="auth-page" className="key-heading enterprise-status" aria-live="polite">
-          <h1 id="auth-status">{phase === 'signedIn' && view.temporary ? m.temporaryTitle : m[phase]}</h1>
+          <h1 id="auth-status">{entering ? m.entering : phase === 'signedIn' && view.temporary ? m.temporaryTitle : m[phase]}</h1>
           {detail && <p>{detail}</p>}
           {phase === 'signedIn' && view.noModels && <p>{m.noModels}</p>}
           {view.interruptedAt !== undefined && <p>
             {m.interrupted} · {new Date(view.interruptedAt).toLocaleString(api.id)}<br />{m.review}
           </p>}
         </section>
-        <div className="actions" ref={actions}>
+        {!entering && <div className="actions" ref={actions}>
           {(phase === 'signedIn' || phase === 'offline') && <>
             <button className="primary" onClick={() => { run('open') }}>{m.open}</button>
             {phase === 'signedIn' && <button className="secondary" onClick={() => { run('local') }}>{m.local}</button>}
@@ -144,7 +147,7 @@ export function EnterprisePage({ api }: { api: EnterpriseWelcome }) {
             {clear ? m.clearAction : m.logout}
           </button>}
           {phase === 'signedIn' && !clear && <button className="secondary" onClick={() => { run('switch') }}>{m.switch}</button>}
-        </div>
+        </div>}
         {view.supportEpoch !== undefined && ['signedIn', 'offline', 'locked', 'error'].includes(phase) && <button className="lify-about" onClick={() => { setPanel('about') }}>
           {api.messages.aboutMenu}
         </button>}

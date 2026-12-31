@@ -98,6 +98,14 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     let firstOwner: string | undefined
     const workspace = await onlineWindow()
     const en = language === 'en'
+    const accountVisible = () => app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().find(w => w.webContents.getURL().startsWith('file:'))?.isVisible())
+    async function showAccount(window: typeof workspace) {
+      await window.getByRole('button', { name: en ? 'Account menu' : '账号菜单' }).press('Enter')
+      await window.getByRole('menuitem', { name: en ? 'Sign out' : '退出登录' }).press('Enter')
+      await expect.poll(accountVisible).toBe(true)
+    }
+    await expect.poll(accountVisible).toBe(false)
     await workspace.emulateMedia({ colorScheme: en ? 'dark' : 'light' })
     async function settings(window: typeof workspace) {
       const launcher = window.getByRole('button', { name: en ? 'Account menu' : '账号菜单' })
@@ -184,6 +192,7 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     }
     await workspace.getByRole('button', { name: en ? 'Account menu' : '账号菜单' }).press('Enter')
     await workspace.getByRole('menuitem', { name: en ? 'Feedback' : '意见反馈' }).press('Enter')
+    await expect.poll(accountVisible).toBe(true)
     const details = page.getByRole('textbox', { name: en ? 'Feedback details' : '反馈内容' })
     await details.fill('Synthetic feedback')
     const submit = page.getByRole('button', { name: en ? 'Submit feedback' : '提交反馈' })
@@ -301,6 +310,7 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
         return details
       })
       await addSchedule(second)
+      await showAccount(second)
       await page.getByRole('button', { name: '切换账号' }).click()
       await expect.poll(async () => (await notices.jsonValue()).length, { timeout: 8000 }).toBe(1)
       const [message] = await notices.jsonValue()
@@ -312,6 +322,7 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
         body: JSON.stringify({ type: 'client-request', rpcId, method: 'schedule/catalog', payload: { args: {} } }),
       })).ok, randomUUID())).toBe(true)
       const again = await switchTo('engineer')
+      await expect.poll(accountVisible).toBe(false)
       expect(await notices.jsonValue()).toHaveLength(2)
       expect(await again.evaluate(() => localStorage.getItem('isolation'))).toBe('employee-a')
       expect(await page.getByRole('checkbox').isChecked()).toBe(false)
@@ -365,7 +376,14 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     }
     expect(existsSync(recovery)).toBe(language === 'zh-CN')
     await app.close()
-    if (firstOwner) await conversation(join(home, '.lify-mock', 'workspaces', firstOwner, 'harness-home'))
+    if (firstOwner) {
+      portal.controls.unavailable = false
+      app = await launch()
+      await onlineWindow()
+      expect(await accountVisible()).toBe(false)
+      await app.close()
+      await conversation(join(home, '.lify-mock', 'workspaces', firstOwner, 'harness-home'))
+    }
     portal.controls.unavailable = true
     app = await launch()
     const restored = await app.firstWindow({ timeout: 15_000 })
@@ -388,6 +406,8 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
       await restored.getByText(/研发部/).waitFor()
       const returned = await onlineWindow()
       expect(offline.isClosed()).toBe(true)
+      await expect.poll(accountVisible).toBe(false)
+      await showAccount(returned)
       await restored.getByRole('button', { name: '本地会话与草稿' }).click()
       await expect.poll(() => app.windows().length, { timeout: 10_000 }).toBe(3)
       const local = app.windows().find(w => w !== restored && w !== returned)!

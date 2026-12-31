@@ -507,6 +507,8 @@ async function main(): Promise<void> {
       welcome.focus()
     }
     let awaitingBrowser = false
+    let entering: Extract<EnterpriseView, { phase: 'signedIn' }> | undefined
+    let failedToOpen = false
     const supported = process.platform === 'darwin' || process.platform === 'win32'
     let mode: boolean | undefined
     let closing = false
@@ -520,6 +522,8 @@ async function main(): Promise<void> {
     let teardown = Promise.resolve(true)
     const workspaceFailed = () => {
       if (closing || leaving) return
+      entering = undefined
+      failedToOpen = true
       focus()
       if (welcome && !welcome.isDestroyed()) {
         welcome.webContents.send(WELCOME_IPC.enterpriseState, { phase: 'error', reason: 'workspace' })
@@ -536,6 +540,8 @@ async function main(): Promise<void> {
       changed: display,
     })
     function presentation(view: EnterpriseView): EnterpriseView {
+      if (failedToOpen) return { phase: 'error', reason: 'workspace' }
+      if (entering && view.phase === 'signedIn') return { ...view, entering: true }
       view = { ...view, supportEpoch: account.support.epoch() }
       if (view.phase === 'signedIn' && !account.modelPolicy()?.models.length) view = { ...view, noModels: true }
       return interruptedAt === undefined ? view : { ...view, interruptedAt }
@@ -548,10 +554,15 @@ async function main(): Promise<void> {
       if (view.phase === 'signedIn' || view.phase === 'offline') {
         const online = view.phase === 'signedIn'
         if (online !== mode || (online && workspaces.policyVersion() !== account.modelPolicy()?.version)) {
+          failedToOpen = false
+          entering = view.phase === 'signedIn' && !hidden ? view : undefined
+          if (!online && !hidden) focus()
           mode = online
           void workspaces.transition(online, false, false, !hidden)
         }
       } else if (view.phase !== 'renewing' && view.phase !== 'saving' && mode !== undefined) {
+        entering = undefined
+        failedToOpen = false
         mode = undefined
         if (!leaving) teardown = workspaces.transition().then(() => true, () => false)
         focus()
@@ -577,6 +588,14 @@ async function main(): Promise<void> {
     const workspaces = enterpriseWindows(lify, account, {
       ...resources, clientVersion: desktopClientVersion(), locale: locale.id,
       primaryRuntime: development ? developmentPrimaryRuntime() : join(process.resourcesPath, 'runtime', 'primary-runtime'),
+      workspaceShown() {
+        if (!entering) return
+        const view = entering
+        entering = undefined
+        if (!welcome || welcome.isDestroyed() || unavailable() || leaving) return
+        welcome.hide()
+        welcome.webContents.send(WELCOME_IPC.enterpriseState, presentation(view))
+      },
       focusAccount(feedback) {
         focus()
         if (feedback) void account.enterprise('read').then((view) => {
@@ -632,6 +651,8 @@ async function main(): Promise<void> {
             deciding = false
             if (!approved || unavailable()) return account.enterprise('read')
             leaving = true
+            entering = undefined
+            failedToOpen = false
             interruptedAt = undefined
             mode = undefined
             const clear = action === 'clear' && account.workspaceOwner() !== undefined
@@ -727,6 +748,8 @@ async function main(): Promise<void> {
     }
     app.on('before-quit', beforeQuit)
     welcome.once('closed', shutdown)
+    const initial = presentation(await account.enterprise('read'))
+    if (!unavailable() && initial.phase !== 'signedIn') focus()
     return
   }
   const primaryRuntime = development

@@ -55,7 +55,7 @@ let disposeActiveHandlers: (() => void) | undefined
  * Replaces IPC ownership immediately; the caller closes the previous native window.
  * @param locale - shell-owned localized copy.
  * @param operations - credential write and this-launch-only skip actions.
- * @returns the visible window; a failed load destroys it before rejecting.
+ * @returns The loaded window. Enterprise startup owns visibility during session recovery.
  */
 export async function openWelcomeWindow(locale: DesktopLocale,
   operations: WelcomeOperations | (Pick<EnterpriseWelcome, 'enterprise' | 'mock'> & {
@@ -147,9 +147,9 @@ export async function openWelcomeWindow(locale: DesktopLocale,
     throw error
   }
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Another window can replace ownership during loadFile.
-  if (active && !window.isDestroyed()) {
+  if (active && !window.isDestroyed() && !('enterprise' in operations)) {
     window.show()
-    if ('analytics' in operations) void operations.analytics('auth_page_view', {})
+    void operations.analytics?.('auth_page_view', {})
   }
   return window
 }
