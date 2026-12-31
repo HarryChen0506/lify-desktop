@@ -2,6 +2,8 @@
 
 分支 `feature/enterprise-login`。已完成[环境隔离及桌面热更新](../engineering/development.md#构建与启动)。第 4.5 步反馈与诊断已提交。第 4.6 步已完成 [macOS 模拟验收](enterprise-acceptance.md)，5.1 至 5.4 已在 Portal 分支 `feature/lify-desktop-auth` 实现并通过 [6.1 本地联合验收](enterprise-acceptance.md#本地联合验收)。Windows 只做了此前的本地预检。
 
+**[6.4 方案 B 本机验收通过](enterprise-6.4-report.md)，待现场复核。** Portal 候选版本为 `fix/lify-session-errors` 的 `1c1b733`，日常分支仍在 `87fd57e`。保留方案 A、B 和修复工作树。临时目录不保证长期保留，复用前先核对监听、配置、容器身份及数据批次，不要从日常受监听目录重新复制依赖或直接重跑初始化。
+
 ## 新会话从这里开始
 
 1. 阅读根目录 `AGENTS.md` 和 [Lify 文档索引](../README.zh.md)，运行 `git status -sb` 和 `git log -3 --oneline` 核对现场。日常开发用 `pnpm run dev`，测试环境用 `LIFY_ENV=test pnpm run dev`。源码启动拒绝 prod。
@@ -28,6 +30,8 @@
 本机证据位于 `apps/desktop/.desktop-build/`。双包记录见 `local-acceptance/mac-arm64/20261230/`，Windows 预检见 `local-acceptance/windows-preflight/20261230/`，历史升级和回退记录见 `targets/mac-arm64/lify/test/unsigned-artifacts/`，6.2-G 的镜像和安装记录见 `local-acceptance/offline/`。这些目录不随 Git 同步。
 
 ## 接下来
+
+6.5 及后续阶段等待确认。修复分支领先日常分支两个提交。获得合并授权并安排维护窗口后，先复核分支关系，仍可快进时优先保留两次提交并快进合并，再核对日常业务和企业版兼容性。若分支已分叉，重新评审集成方案。
 
 1. 查看[模拟验收及脱敏样例](enterprise-acceptance.md)和[联调前待核对清单](../design/enterprise-api.md#联调前待核对)。[开发内网验收准备](enterprise-acceptance.md#开发内网验收准备)已覆盖两端离线预检、本机单层 Nginx、搜索健康检查及清理命令。[6.1-E 独立演练](enterprise-acceptance.md#61-e-本机独立演练)已在本机用虚构员工和隔离库验证，验收账号与临时凭证按批次重新生成。[6.1-F 本机环境核验](enterprise-acceptance.md#61-f-本机环境核验)、[6.1-G 本机认证与设备](enterprise-acceptance.md#61-g-本机认证与设备)、[6.1-H 本机模型网关、搜索与诊断](enterprise-acceptance.md#61-h-本机模型网关搜索与诊断)、[6.1-I 本机反馈与管理闭环](enterprise-acceptance.md#61-i-本机反馈与管理闭环)和[6.1-J 本机到期清理与调度](enterprise-acceptance.md#61-j-本机到期清理与调度)已完成。默认浏览器分发待人工复核。继续前按 J 手册和脱敏报告核对清理后批次。开发内网现场仍需核对运维调度、告警渠道和备份策略。
 2. 联调使用独立 MySQL、虚构员工和回环模拟供应商，不复用旧 Web 子系统。[6.3 三环境接入](enterprise-acceptance.md#63-三环境接入)已完成本机验证。现场先核对三套配置及[生产 HTTP 例外](../design/environments.md#ip-直连与登录保护)，真实账号、供应商联调与试点另行安排。
