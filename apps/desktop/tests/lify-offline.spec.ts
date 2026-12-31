@@ -252,3 +252,11 @@ it.skipIf(process.platform === 'win32')('enforces outer files and directory pres
     equal: false, application: { directories: ['Contents/extra'] },
   })
 })
+
+it('requires the locked Python inventory before comparing disk images', () => {
+  expect(() => compareBuilds(batch(), batch(), true, true)).toThrow(/full application/u)
+})
+
+it.skipIf(process.platform !== 'darwin')('rejects identical non-UDIF files even when the recorded digests match', () => {
+  expect(() => compareBuilds(retained().root, retained().root, new Map(), true)).toThrow(/single-segment UDIF/u)
+})

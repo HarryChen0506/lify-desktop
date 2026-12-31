@@ -68,7 +68,15 @@ pnpm run lify:offline:compare --full-application --left "$LEFT" --right "$RIGHT"
 - `application.outer` 和 `application.directories` 分别列出其余文件及目录差异，含权限变化。
 - `application.bytecode.changed` 列出任一轮相对原始归档新增、缺失或改写的字节码。即使两轮生成相同的额外缓存也不通过。
 
-复查历史批次时，`--application` 沿用 6.2-I 的验收范围，仅要求依赖、ASAR、解包目录和运行时描述文件一致，并检查助手。省略比较选项时，任一轮有应用记录就按该范围检查，只有两轮都无应用记录时才仅比较依赖。各模式均单独记录镜像摘要，不将修改时间或 DMG 字节一致性计入 `equal`。
+复查历史批次时，`--application` 沿用 6.2-I 的验收范围，仅要求依赖、ASAR、解包目录和运行时描述文件一致，并检查助手。省略比较选项时，任一轮有应用记录就按该范围检查，只有两轮都无应用记录时才仅比较依赖。上述应用和依赖比较均单独记录镜像摘要，不将修改时间或 DMG 字节一致性计入 `equal`。
+
+## DMG 容器诊断
+
+一期使用 `--full-application` 验收应用可复现性。`--dmg` 仅供[专项诊断](enterprise-acceptance.md#62-k-dmg-容器诊断)，跨轮镜像字节一致性为非阻塞优化项。
+
+对同一提交和版本的两个留存批次执行 `pnpm run lify:offline:compare --dmg --left "$LEFT" --right "$RIGHT"`。该选项包含完整应用检查，另外要求两个原始镜像的 SHA-256 和逐字节比较均一致。需要本机系统 Python 3。只读解析器适用于当前 Test 打包器生成的单段 UDIF 镜像，不挂载镜像，不改写标识、时间或校验值。
+
+若 `application.equal` 为真而 `dmg.equal` 为假，命令仍以失败退出。查看 `comparison.json` 中的 `dmg.images`、`dmg.changed`、`dmg.shifted` 和 `dmg.trailerOffsets`。各块的左右记录依次为编码类型、起始扇区、扇区数、数据偏移和编码字节数。偏移改变的块可能仍含相同的数据。尾部偏移从最后 512 字节的起点按零计数。分层结果用于定位差异，完整性和签名仍须另行验证。
 
 ## 判定与留存
 

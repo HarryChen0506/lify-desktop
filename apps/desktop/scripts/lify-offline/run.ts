@@ -22,7 +22,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     version: { type: 'string' }, config: { type: 'string' }, previous: { type: 'string' },
-    'full-application': { type: 'boolean' }, application: { type: 'boolean' },
+    dmg: { type: 'boolean' }, 'full-application': { type: 'boolean' }, application: { type: 'boolean' },
     retain: { type: 'boolean' }, left: { type: 'string' }, right: { type: 'string' },
     material: { type: 'string' }, candidate: { type: 'string' }, legacy: { type: 'boolean' },
   },
@@ -74,13 +74,13 @@ function report(file: string, value: object): void {
 async function run(): Promise<void> {
   console.log('Lify offline output', batch)
   mkdirSync(home)
-  const full = values['full-application']
+  const full = values.dmg || values['full-application']
   if ((values.application || full) && action !== 'compare') throw new Error('offline: application checks require compare')
   if (action === 'compare') {
     if (!values.left || !values.right) throw new Error('offline: supply --left and --right')
     const { compareBuilds, lockedBytecode } = await import('./compare.ts')
     const comparison = compareBuilds(resolve(values.left), resolve(values.right),
-      full ? lockedBytecode(join(build, 'downloads')) : values.application)
+      full ? lockedBytecode(join(build, 'downloads')) : values.application, values.dmg)
     report('comparison', comparison)
     if (!comparison.equal) throw new Error('offline: build differences recorded in comparison.json')
     return

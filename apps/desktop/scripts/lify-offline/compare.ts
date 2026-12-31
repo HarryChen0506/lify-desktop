@@ -1,4 +1,5 @@
 /** Compare isolated Test builds without removing local integrity records from the lock. */
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
@@ -46,7 +47,7 @@ function readBuild(directory: string) {
   const addon = readFileSync(join(runtime, 'addon.tgz'))
   const native = 'sha512-' + createHash('sha512').update(addon).digest('base64')
   verifyLocal('@deepseek-ai/node-addon-system-darwin-arm64@file:addon.tgz', native)
-  return { build, runtime, packages, native, snapshots: Object.keys(lock.snapshots).length }
+  return { build, image, runtime, packages, native, snapshots: Object.keys(lock.snapshots).length }
 }
 
 function members(file: string, suffix = '') {
@@ -85,14 +86,29 @@ export function changedMembers(left: string, right: string): string[] {
   return [...new Set([...a.keys(), ...b.keys()])].sort().filter(path => a.get(path) !== b.get(path))
 }
 
+function compareImages(a: ReturnType<typeof readBuild>, b: ReturnType<typeof readBuild>) {
+  const output = execFileSync('/usr/bin/python3', ['-I', '-B', join(import.meta.dirname, 'dmg.py'), a.image, b.image],
+    { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+  const image = z.looseObject({ sha256: digest })
+  const result = z.looseObject({ equal: z.boolean(), images: z.tuple([image, image]) }).parse(JSON.parse(output))
+  if (result.images[0].sha256 !== a.build.digest || result.images[1].sha256 !== b.build.digest) {
+    throw new Error('offline: image changed during comparison')
+  }
+  return { ...result, equal: result.equal && a.build.digest === b.build.digest }
+}
+
 /**
  * Check packages and locks, plus retained application payloads when present.
  * @param left - First retained package or release batch.
  * @param right - Independent second batch.
  * @param requireApplication - Require retained files when true. Supply locked bytecode for full application checks.
+ * @param requireImage - Also compare original DMG bytes and diagnose UDIF differences.
  * @returns Comparison to persist before failing the gate.
  */
-export function compareBuilds(left: string, right: string, requireApplication: boolean | ReadonlyMap<string, string> = false) {
+export function compareBuilds(
+  left: string, right: string, requireApplication: boolean | ReadonlyMap<string, string> = false, requireImage = false,
+) {
+  if (requireImage && typeof requireApplication === 'boolean') throw new Error('offline: DMG comparison requires full application checks')
   if (realpathSync(left) === realpathSync(right)) throw new Error('offline: expected distinct batches')
   const a = readBuild(left)
   const b = readBuild(right)
@@ -119,9 +135,10 @@ export function compareBuilds(left: string, right: string, requireApplication: b
       typeof requireApplication === 'boolean' ? undefined : requireApplication,
     )
     : undefined
+  const dmg = requireImage ? compareImages(a, b) : undefined
   const dependenciesEqual = differences.length === 0 && changed.length === 0 && nativeEqual
   return {
-    equal: dependenciesEqual && application?.equal !== false, dependenciesEqual, application,
+    equal: dependenciesEqual && application?.equal !== false && dmg?.equal !== false, dependenciesEqual, application, dmg,
     differences, changed, nativeEqual, packages: [first.size, second.size], snapshots: [a.snapshots, b.snapshots],
     asarEqual: a.build.asar === b.build.asar, builds: [a.build, b.build],
   }
