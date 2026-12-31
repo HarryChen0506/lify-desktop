@@ -10,7 +10,7 @@ import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
 import type { DesktopRelease } from '../src/release.ts'
 import { developmentRuntimeDirectory, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
 import { resolveLifyProfile } from '../src/lify-profile.ts'
-import { resolveLifyDevelopment } from './lify-development.ts'
+import { localEnterpriseDevelopment, resolveLifyDevelopment } from './lify-development.ts'
 import { prepareDevelopmentProject } from './development-project.ts'
 import { prepareDevelopmentApp } from './development-app.ts'
 import { prepareDevelopmentState } from './development-state.ts'
@@ -61,7 +61,8 @@ async function runPackageScript(script: string, cwd: string): Promise<void> {
   await run(process.execPath, [packageManager, 'run', script], cwd)
 }
 
-async function launchElectron(development: ReturnType<typeof resolveLifyDevelopment>, watch: boolean): Promise<void> {
+async function launchElectron(development: ReturnType<typeof resolveLifyDevelopment>, watch: boolean,
+  local: ReturnType<typeof localEnterpriseDevelopment>): Promise<void> {
   const { environment: target, root: dataDirectory } = development
   const require = createRequire(import.meta.url)
   const electron: unknown = require('electron')
@@ -77,12 +78,13 @@ async function launchElectron(development: ReturnType<typeof resolveLifyDevelopm
   const primaryRuntimeDir = process.env.DSH_DESKTOP_PRIMARY_RUNTIME_DIR ?? developmentRuntimeDirectory()
   const environment: NodeJS.ProcessEnv = {
     ...process.env,
+    ...local,
     LIFY_ENV: target,
     DSH_HOME: home,
     DSH_AGENTS_HOME: agentsHome,
     DSH_DESKTOP_PRIMARY_RUNTIME_DIR: primaryRuntimeDir,
     DSH_DESKTOP_HOST_INSPECT_PORT: String(hostPort),
-    DSH_DESKTOP_OPEN_DEVTOOLS: process.env.DSH_DESKTOP_OPEN_DEVTOOLS ?? '1',
+    DSH_DESKTOP_OPEN_DEVTOOLS: process.env.DSH_DESKTOP_OPEN_DEVTOOLS ?? (local ? '0' : '1'),
     ELECTRON_ENABLE_LOGGING: process.env.ELECTRON_ENABLE_LOGGING ?? '1',
   }
   console.log(`desktop development: DSH_HOME=${home}`)
@@ -138,6 +140,13 @@ async function main(): Promise<void> {
     return
   }
   const development = resolveLifyDevelopment(process.env.LIFY_ENV, homedir())
+  const local = localEnterpriseDevelopment(APP_ROOT, process.env)
+  if (local) {
+    process.env.COREPACK_ENABLE_NETWORK = '0'
+    process.env.npm_config_offline = 'true'
+    process.env.pnpm_config_offline = 'true'
+    console.log('Lify: enterprise dev using apps/desktop/.lify/dev and local Portal')
+  }
   console.log(`Lify: local environment=${development.environment}, data=${development.root}`)
   if (development.legacy) console.warn('Lify: retaining ~/.lify-desktop-dev for existing data. See lify-docs/engineering/development.md before migrating.')
   const warm = values.watch && existsSync(join(REPOSITORY_ROOT, 'apps/desktop-host/lib/index.js'))
@@ -170,7 +179,7 @@ async function main(): Promise<void> {
     if (!existsSync(path)) throw new Error(`desktop development: missing built artifact ${path}`)
   }
   await prepareHost()
-  await launchElectron(development, values.watch)
+  await launchElectron(development, values.watch, local)
 }
 
 async function prepareHost() {

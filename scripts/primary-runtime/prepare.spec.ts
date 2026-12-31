@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { zipSync } from 'fflate'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { downloadPrimaryRuntimeAsset, primaryRuntimePayloadDigest, prunePnpmForeignNativePackages, smokePrimaryRuntime, unpackPrimaryRuntimeWheel } from './prepare.ts'
 import lock from './lock.json' with { type: 'json' }
 
@@ -73,6 +73,22 @@ it.skipIf(process.platform === 'win32')('rejects expanded interpreter aliases in
     for (const name of ['python', 'python3', 'python3.12']) await writeFile(join(root, 'dependencies/python/bin', name), 'interpreter')
     expect(() => { smokePrimaryRuntime(root) }).toThrow('Python commands must be relative aliases')
   } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('stops before fetching an uncached runtime archive in offline mode', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'desktop-offline-'))
+  const fetch = vi.fn()
+  vi.stubEnv('npm_config_offline', 'true')
+  vi.stubGlobal('fetch', fetch)
+  try {
+    await expect(downloadPrimaryRuntimeAsset('https://unused.invalid/library.whl', 'a'.repeat(64), root))
+      .rejects.toThrow('offline cache miss')
+    expect(fetch).not.toHaveBeenCalled()
+  } finally {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 it('extracts a hash-verified cached library without a Python installer or network request', async () => {

@@ -6,6 +6,11 @@ import { prepareDevelopmentApp } from '../scripts/development-app.ts'
 import { nativeBuildEnvironment } from '../scripts/native-package-builds.mjs'
 
 const watch = vi.hoisted(() => vi.fn())
+const localDeployment = vi.hoisted(() => vi.fn())
+vi.mock('../scripts/lify-development.ts', async importOriginal => ({
+  ...await importOriginal<typeof import('../scripts/lify-development.ts')>(),
+  localEnterpriseDevelopment: localDeployment,
+}))
 vi.mock('../../../scripts/dev-web.ts', () => ({
   runClientWatch: watch,
   parseDevWebArguments: (args: string[]) => args,
@@ -123,6 +128,22 @@ it('passes the test profile and separate debugger ports to the macOS launcher', 
     home: join(homedir(), '.lify-test', 'harness-home'), agentsHome: join(homedir(), '.lify-test', 'agents-home'),
     userData: join(homedir(), '.lify-test', 'electron-user-data'),
   }))
+})
+
+it('launches the watched enterprise shell with local registration and the existing dev directory', async () => {
+  const deployment = { LIFY_ENV: 'dev', LIFY_CONFIG: 'dev.json', LIFY_PORTALS: 'portals.json', LIFY_DEV_SHA256: 'reviewed' }
+  localDeployment.mockReturnValueOnce(deployment)
+  vi.stubEnv('DSH_DESKTOP_OPEN_DEVTOOLS', undefined)
+  try {
+    const { calls } = await develop('darwin', false, undefined, true)
+    expect(calls[0]?.[2]).toMatchObject({ env: { COREPACK_ENABLE_NETWORK: '0', npm_config_offline: 'true' } })
+    expect(prepareDevelopmentApp).toHaveBeenCalledWith(expect.objectContaining({ target: 'dev', openDevtools: '0' }))
+    expect(watch.mock.calls[0]?.[1]).toMatchObject({ env: {
+      ...deployment, LIFY_WATCH: '1', DSH_HOME: join(homedir(), '.lify-dev', 'harness-home'),
+    } })
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })
 
 it('passes the test data paths and debugger ports directly on Windows', async () => {

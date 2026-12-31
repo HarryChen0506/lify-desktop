@@ -16,7 +16,7 @@ import lock from './lock.json' with { type: 'json' }
 import { prunePrimaryRuntimePythonTests } from './prune-python-tests.ts'
 
 /**
- * Download or reuse an archive only when its bytes match the release lock.
+ * Verify archives against the release lock. With npm_config_offline=true, require a cache hit.
  * @param url - Locked archive URL.
  * @param sha256 - Expected hexadecimal digest for the selected algorithm.
  * @param cache - Download cache directory.
@@ -30,6 +30,9 @@ export async function downloadPrimaryRuntimeAsset(url: string, sha256: string, c
   let cached = true
   try { bytes = readFileSync(destination) } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    if (process.env.npm_config_offline === 'true') {
+      throw new Error(`primary runtime: offline cache miss. Restore the verified archive at ${destination}`)
+    }
     cached = false
     const timeout = Number(process.env.DSH_RESOURCE_DOWNLOAD_TIMEOUT_MS ?? '300000')
     if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 2_147_483_647) throw new Error('DSH_RESOURCE_DOWNLOAD_TIMEOUT_MS must be an integer from 1 to 2147483647')

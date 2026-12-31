@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 import { preflight } from '../scripts/lify-preflight.ts'
+import { localEnterpriseDevelopment } from '../scripts/lify-development.ts'
 import { localProfiles } from '../scripts/lify-local.ts'
 import { verifyLifyPackage } from '../scripts/verify-lify-package.ts'
 import { createElectronBuilderConfig } from '../scripts/electron-builder-config.mjs'
@@ -202,6 +203,36 @@ it.each(['valid', 'wrong-environment', 'feed', 'policy', 'changed-api'])('checks
   const expected = scenario === 'wrong-environment' ? loadLifyDeployment(fixture('dev').env) : deployment
   if (scenario === 'valid') await verifyLifyPackage(home, expected)
   else await expect(verifyLifyPackage(home, expected)).rejects.toThrow('Lify:')
+})
+
+it('discovers reviewed enterprise settings only for an unqualified dev launch', () => {
+  const { home, env, manifest } = fixture('dev')
+  const directory = join(home, '.lify', 'dev')
+  expect(localEnterpriseDevelopment(home, {})).toBeUndefined()
+  mkdirSync(directory, { recursive: true })
+  for (const explicit of [{ LIFY_ENV: 'test' }, { LIFY_MOCK_AUTH: '1' }, { LIFY_CONFIG: env.LIFY_CONFIG }]) {
+    expect(localEnterpriseDevelopment(home, explicit)).toBeUndefined()
+  }
+  expect(() => localEnterpriseDevelopment(home, {})).toThrow('review.sha256')
+  expect(() => localEnterpriseDevelopment(home, { LIFY_PORTALS: env.LIFY_PORTALS })).toThrow('LIFY_CONFIG')
+  const verificationKey = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'der' }).toString('base64')
+  const registration = { ...manifest, verificationKey, clientId: 'lify-desktop-dev', audience: 'lify-api-dev' }
+  const registry = join(directory, 'portals.json')
+  const review = join(directory, 'review.sha256')
+  function writeRegistration(portal: string) {
+    const input = { ...registration, portal, issuer: portal, api: portal + 'api' }
+    writeFileSync(join(directory, 'dev.json'), JSON.stringify(input))
+    writeFileSync(review, pin(input) + '\n')
+    writeFileSync(registry, JSON.stringify({ dev: portal, test: 'http://10.1.2.3:8080/', prod: 'http://172.16.2.4:8080/' }))
+  }
+  writeRegistration(manifest.portal)
+  const local = localEnterpriseDevelopment(home, {})!
+  expect(localEnterpriseDevelopment(home, { LIFY_ENV: 'dev' })).toEqual(local)
+  expect(resolveLifyProfile(false, {}, local, home).manifest).toEqual(registration)
+  writeFileSync(review, 'invalid')
+  expect(() => localEnterpriseDevelopment(home, {})).toThrow('digest')
+  writeRegistration('http://192.168.1.2:5174/')
+  expect(() => localEnterpriseDevelopment(home, {})).toThrow('loopback')
 })
 
 it('requires a pinned dev registration and verification key before joint acceptance', () => {

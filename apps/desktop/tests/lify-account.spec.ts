@@ -1,7 +1,9 @@
 /** The desktop plugin and source Portal communicate over separate ephemeral listeners. */
+import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { runInNewContext } from 'node:vm'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { startMockPortal } from '../scripts/lify-mock/portal.ts'
 import { verifyLifyPolicy, lifyDevice } from '../src/lify-policy.ts'
@@ -19,7 +21,7 @@ function memoryVault(): LifyVault {
   }
 }
 
-async function fixture(vault = memoryVault()) {
+async function fixture(vault = memoryVault(), locale: 'zh-CN' | 'en' = 'zh-CN') {
   const home = mkdtempSync(join(tmpdir(), 'lify-login-'))
   onTestFinished(() => { rmSync(home, { force: true, recursive: true }) })
   const portal = await startMockPortal({ LIFY_MOCK_AUTH: '1' })
@@ -31,7 +33,7 @@ async function fixture(vault = memoryVault()) {
   const history: EnterpriseView[] = []
   const opened: string[] = []
   const account = await installLifyAccount(profile, {
-    clientVersion: '1.2.3', vault,
+    locale, clientVersion: '1.2.3', vault,
     async open(url) { opened.push(url) },
     changed(view) { history.push(view) },
   })
@@ -57,7 +59,7 @@ async function fixture(vault = memoryVault()) {
   }
   async function restart() {
     await account.dispose()
-    const next = await installLifyAccount(profile, { vault, open: vi.fn(), changed: view => history.push(view) })
+    const next = await installLifyAccount(profile, { locale, vault, open: vi.fn(), changed: view => history.push(view) })
     onTestFinished(async () => { await next.dispose() })
     return next
   }
@@ -75,7 +77,26 @@ it('reuses one browser attempt and verifies two employees without exposing crede
   await f.enterprise('reopen')
   expect(f.opened[1] === url).toBe(true)
   const callback = await f.decide(url, 'engineer')
-  expect((await fetch(callback)).status).toBe(200)
+  const response = await fetch(callback)
+  expect(response.status).toBe(200)
+  expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8')
+  expect(response.headers.get('cache-control')).toBe('no-store')
+  expect(response.headers.get('referrer-policy')).toBe('no-referrer')
+  expect(response.headers.get('content-security-policy')).toContain("default-src 'none'")
+  const page = await response.text()
+  expect(page).not.toContain(callback.searchParams.get('code')!)
+  expect(page).not.toContain(callback.searchParams.get('state')!)
+  const script = /<script>([\s\S]*?)<\/script>/.exec(page)?.[1]
+  expect(script).toBeDefined()
+  const hash = createHash('sha256').update(script!).digest('base64')
+  expect(response.headers.get('content-security-policy')?.split('; ')).toContain(`script-src 'sha256-${hash}'`)
+  expect(page).toContain('<html lang="zh-CN">')
+  expect(page.match(/<(?:h1|p)>.*<\/\w+>/g)).toMatchInlineSnapshot(`
+    [
+      "<h1>返回 Lify 查看登录结果</h1>",
+      "<p>现在可以关闭此标签页</p>",
+    ]
+  `)
   await vi.waitFor(() => { expect(f.history.at(-1)?.phase).toBe('signedIn') })
   await expect(fetch(callback)).rejects.toThrow()
   await f.enterprise('switch')
@@ -129,6 +150,37 @@ it('reuses one browser attempt and verifies two employees without exposing crede
   `)
 })
 
+it('counts down from ten and catches up after a background tab resumes without repeating the close request', async () => {
+  const f = await fixture()
+  const page = await (await fetch(await f.decide(await f.begin(), 'engineer'))).text()
+  const script = /<script>([\s\S]*?)<\/script>/.exec(page)![1]!
+  const hint = { textContent: '' }
+  const close = vi.fn()
+  const document = new EventTarget()
+  let now = 0
+  const pending = new Set<() => void>()
+  runInNewContext(script, {
+    document: Object.assign(document, { querySelector: () => hint }),
+    window: { close }, performance: { now: () => now },
+    setTimeout(tick: () => void) { pending.add(tick); return tick },
+    clearTimeout(tick: () => void) { pending.delete(tick) },
+  })
+  expect(hint.textContent).toBe('10 秒后将尝试关闭此标签页')
+  now = 1000
+  Array.from(pending)[0]!()
+  expect(hint.textContent).toBe('9 秒后将尝试关闭此标签页')
+  now = 9900
+  document.dispatchEvent(new Event('visibilitychange'))
+  expect(hint.textContent).toBe('1 秒后将尝试关闭此标签页')
+  expect(close).not.toHaveBeenCalled()
+  now = 10000
+  Array.from(pending)[0]!()
+  document.dispatchEvent(new Event('visibilitychange'))
+  expect(close).toHaveBeenCalledOnce()
+  expect(pending.size).toBe(0)
+  expect(hint.textContent).toBe('请手动关闭此标签页')
+})
+
 it.each([
   ['cancel', { phase: 'idle' }],
   ['denied', { phase: 'error', reason: 'denied' }],
@@ -136,8 +188,21 @@ it.each([
 ] as const)('returns to the desktop after browser choice %s', async (choice, expected) => {
   const f = await fixture()
   const url = await f.begin()
-  await fetch(await f.decide(url, choice))
+  const page = await (await fetch(await f.decide(url, choice))).text()
+  expect(page).not.toContain('<script')
+  expect(page).toContain('<h1>返回 Lify 查看登录结果</h1>')
   expect(await f.enterprise('read')).toEqual(expected)
+})
+
+it('uses the welcome language and keeps request parameters out of the return page', async () => {
+  const f = await fixture(memoryVault(), 'en')
+  const callback = await f.decide(await f.begin(), 'cancel')
+  callback.searchParams.set('error_description', '<script>unexpected()</script>')
+  const page = await (await fetch(callback)).text()
+  expect(page).toContain('<html lang="en">')
+  expect(page).toContain('<h1>Check your sign‑in status in Lify</h1>')
+  expect(page).toContain('<p>You can close this tab now.</p>')
+  expect(page).not.toContain('unexpected')
 })
 
 it('closes the listener on cancellation and ignores a callback from a replaced attempt', async () => {
@@ -164,9 +229,10 @@ it('does not restore a cancelled identity when a delayed exchange completes', as
     return request(input, init)
   })
   onTestFinished(() => { spy.mockRestore() })
-  await fetch(callback)
+  const response = await fetch(callback)
   await started.promise
   await f.enterprise('cancel')
+  expect(await response.text()).not.toContain('<script')
   pending.resolve(Response.json({ access_token: 'unused', refresh_token: 'unused', expires_in: 7200, token_type: 'Bearer' }))
   await new Promise(resolve => setImmediate(resolve))
   expect(await f.enterprise('read')).toEqual({ phase: 'idle' })
@@ -219,7 +285,7 @@ it.each([
     return request(input, init)
   })
   onTestFinished(() => { spy.mockRestore() })
-  await fetch(callback)
+  expect(await (await fetch(callback)).text()).not.toContain('<script')
   await vi.waitFor(() => { expect(f.history.at(-1)).toEqual({ phase: 'error', reason }) })
   expect(calls).toBe(1)
 })
@@ -234,7 +300,7 @@ it('opens only the approved production HTTP authorization URL with a loopback ca
   } as const
   const open = vi.fn(async (_url: string) => {})
   const account = await installLifyAccount({ ...f.profile, manifest, portal, environment: 'prod', mock: false },
-    { vault: memoryVault(), open, changed: vi.fn() })
+    { locale: 'zh-CN', vault: memoryVault(), open, changed: vi.fn() })
   onTestFinished(async () => { await account.dispose() })
   await account.enterprise('start')
   await vi.waitFor(() => { expect(open).toHaveBeenCalledOnce() })
@@ -247,7 +313,7 @@ it('opens only the approved production HTTP authorization URL with a loopback ca
 it('rejects an unprotected production issuer without opening the browser', async () => {
   const f = await fixture()
   const open = vi.fn(async () => {})
-  const account = await installLifyAccount({ ...f.profile, environment: 'prod', mock: false }, { vault: memoryVault(), open, changed: vi.fn() })
+  const account = await installLifyAccount({ ...f.profile, environment: 'prod', mock: false }, { locale: 'zh-CN', vault: memoryVault(), open, changed: vi.fn() })
   onTestFinished(async () => { await account.dispose() })
   expect(await account.enterprise('start')).toEqual({ phase: 'error', reason: 'configuration' })
   expect(open).not.toHaveBeenCalled()
@@ -268,7 +334,7 @@ it('reports an unavailable system browser and removes the pending attempt', asyn
   const f = await fixture()
   const changed = vi.fn()
   const account = await installLifyAccount(f.profile, {
-    vault: memoryVault(), open: () => Promise.reject(new Error('Browser unavailable')), changed,
+    locale: 'zh-CN', vault: memoryVault(), open: () => Promise.reject(new Error('Browser unavailable')), changed,
   })
   onTestFinished(async () => { await account.dispose() })
   await account.enterprise('start')

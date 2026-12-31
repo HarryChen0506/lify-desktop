@@ -1,4 +1,6 @@
 /** Browser authorization for the pre-workspace Cordis context. Credentials stay in this process. */
+import { lifyCallbackPage } from './lify-callback.ts'
+import type { DesktopLocale } from './locale.ts'
 import { createSupport } from './lify-support.ts'
 import { employeeCommand } from './lify-employee.ts'
 import { Context } from '@deepseek-ai/cordis'
@@ -51,6 +53,7 @@ function registration(profile: Profile) {
 
 interface Attempt {
   server?: Server
+  finishCallback?: (authorized: boolean) => void
   abort: AbortController
   deadline: number
   timer: NodeJS.Timeout
@@ -68,6 +71,7 @@ interface Session {
 }
 
 interface Shell {
+  locale: DesktopLocale['id']
   clientVersion?: string
   vault: LifyVault
   open(url: string): Promise<void>
@@ -81,6 +85,7 @@ interface Shell {
  * @returns User actions and teardown for the owning window.
  */
 export async function installLifyAccount(profile: Profile, shell: Shell) {
+  const callbackPage = lifyCallbackPage(shell.locale)
   const ctx = new Context()
   const target = registration(profile)
   const deviceId = target ? lifyDevice(profile.userData) : ''
@@ -134,11 +139,12 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
     shell.changed(next)
   }
 
-  function stop() {
+  function stop(outcome: 'authorized' | 'dismissed' = 'dismissed') {
     const attempt = active
     active = undefined
     if (!attempt) return
     clearTimeout(attempt.timer)
+    attempt.finishCallback?.(outcome === 'authorized')
     attempt.abort.abort()
     attempt.server?.close()
     attempt.server?.closeAllConnections()
@@ -244,7 +250,7 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
         fail(attempt, result.reason)
         return
       }
-      stop()
+      stop('authorized')
       const value: Session = {
         userId: user.userId, access: grant.data.access_token, refresh: grant.data.refresh_token,
         expires: issued + grant.data.expires_in * 1000, temporary,
@@ -595,9 +601,13 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
         attempt.url = undefined
         server.close()
         res.writeHead(200, {
-          'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+          'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+          'Content-Security-Policy': callbackPage.policy,
           Connection: 'close',
-        }).end('请返回 Lify 查看登录结果。 Return to Lify to see the sign-in result.')
+        }).write(callbackPage.page)
+        attempt.finishCallback = (authorized) => {
+          if (!res.destroyed) res.end(authorized ? callbackPage.approved : callbackPage.dismissed)
+        }
         const params = url.searchParams
         const code = params.get('code')
         if (params.has('error')) {

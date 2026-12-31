@@ -526,6 +526,7 @@ async function main(): Promise<void> {
       }
     }
     const account = await installLifyAccount(lify, {
+      locale: locale.id,
       clientVersion: desktopClientVersion(),
       vault: createLifyVault(lify, supported ? safeStorage : undefined),
       open(url) {
@@ -559,6 +560,7 @@ async function main(): Promise<void> {
       welcome.webContents.send(WELCOME_IPC.enterpriseState, presentation(view))
       if (awaitingBrowser && (view.phase === 'consent' || view.phase === 'signedIn' || view.phase === 'error' || view.phase === 'idle')) {
         awaitingBrowser = false
+        if (process.platform === 'darwin' && (view.phase === 'signedIn' || view.phase === 'consent')) app.focus({ steal: true })
         focus()
       }
     }

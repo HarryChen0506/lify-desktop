@@ -23,7 +23,11 @@
 
 ## 企业登录开发准备
 
-日常开发用 `pnpm run dev`。未指定企业清单的普通 dev 保留原工作区入口。显式模拟、指定 `LIFY_CONFIG` 的 dev、源码 test 和安装包走企业欢迎页。企业登录页没有 API Key、跳过或官方账号入口。已安装应用只接受随包清单。环境身份不一致或生产 HTTP 缺少[显式授权](../design/environments.md#ip-直连与登录保护)时阻止发起登录。
+日常联调使用两个终端。先在 `agent-portal` 根目录运行 `pnpm run dev`，等待 MySQL、Redis、模拟供应商和 Portal 就绪。然后在 `lify-desktop` 根目录运行 `pnpm run dev`。看到 `Lify: enterprise dev` 后，桌面端使用本机 Portal 和原有开发数据。企业开发启动时使用离线依赖缓存，缺少运行时归档时请先补齐缓存。默认不自动打开开发者工具，可设置 `DSH_DESKTOP_OPEN_DEVTOOLS=1`。
+
+每份工作区只需配置一次。将已审核的开发清单 `dev.json`、入口注册表 `portals.json` 和只含独立审核摘要的 `review.sha256` 放入 `apps/desktop/.lify/dev/`。文件格式见下文的[环境配置](#企业版环境配置与打包)。该目录由 Git 忽略，不能放入 Portal 的 `.env`、服务端私钥或账号凭据。启动器只接受 `localhost` 或 `127.0.0.1` 上的开发入口。目录存在但文件缺失或校验失败时，启动器在构建前报错。
+
+没有本机配置目录和显式清单时，普通 dev 保留原工作区入口。显式指定 `LIFY_CONFIG`、源码 test 和模拟登录均独立于本机开发清单。若要覆盖注册表或摘要，请同时显式指定清单。已安装应用只接受随包清单。企业登录页没有 API Key、跳过或官方账号入口。环境身份不一致或生产 HTTP 缺少[显式授权](../design/environments.md#ip-直连与登录保护)时阻止发起登录。
 
 从仓库根目录启动模拟服务和桌面窗口。模拟开关默认关闭，仅源码 dev 接受值 `1`，直接运行下列命令不会改变后续普通启动。
 

@@ -112,11 +112,16 @@ export function parseLifyManifest(input: unknown, appId: unknown, digest: unknow
   if (lifyEndpoint(fields.issuer, env).origin !== portal.origin) throw new Error('Lify: issuer must belong to Portal')
   if (createHash('sha256').update(JSON.stringify(input)).digest('hex') !== digest) throw new Error('Lify: unapproved deployment digest')
   const manifest = Object.freeze(input as LifyManifest)
-  if (env === 'prod') checkRegistration(manifest)
+  if (env === 'prod') checkLifyRegistration(manifest)
   return manifest
 }
 
-function checkRegistration(manifest: LifyManifest) {
+/**
+ * Require a complete enterprise login registration for the selected environment.
+ * @param manifest - Deployment with validated endpoints and application identity.
+ * @returns The registered public verification key.
+ */
+export function checkLifyRegistration(manifest: LifyManifest) {
   const suffix = manifest.environment === 'prod' ? '' : '-' + manifest.environment
   if (!manifest.verificationKey || manifest.clientId !== 'lify-desktop' + suffix || manifest.audience !== 'lify-api' + suffix
     || new URL(manifest.portal).pathname !== '/' || new URL(manifest.issuer).pathname !== '/') {
@@ -169,7 +174,7 @@ export function deploymentPreflight(env: NodeJS.ProcessEnv, all = false) {
     })) : [env]
     for (const input of inputs) {
       const { manifest } = readPinnedDeployment(input)
-      const key = checkRegistration(manifest)
+      const key = checkLifyRegistration(manifest)
       if (keys.has(key)) return 'failed:verification-key'
       keys.add(key)
     }
