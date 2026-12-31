@@ -21,10 +21,12 @@ const descriptor = z.object({
  */
 export function inspectApplication(root: string) {
   const files = new Map<string, string>()
+  const directories = new Map<string, number>()
   function visit(path: string): void {
     const file = join(root, path)
     const stat = lstatSync(file)
     if (stat.isDirectory()) {
+      directories.set(path, stat.mode & 0o7777)
       for (const name of readdirSync(file).sort()) visit(path + '/' + name)
     } else if (stat.isSymbolicLink()) {
       files.set(path, 'link:' + readlinkSync(file))
@@ -54,7 +56,7 @@ export function inspectApplication(root: string) {
     }
   }
   return {
-    files, fingerprint: createHash('sha256').update(JSON.stringify([...files])).digest('hex'),
+    files, directories, fingerprint: createHash('sha256').update(JSON.stringify([...files])).digest('hex'),
     asar: sha256(join(root, 'Contents/Resources/app.asar')), animator: manifest.sha256,
     temporaryPaths: /lify-offline-|dsh-cua-animator-[\w-]{6}\//u.test(readFileSync(binary).toString('latin1')),
   }
@@ -64,11 +66,13 @@ export function inspectApplication(root: string) {
  * Check retained files against the build before comparing the ASAR and unpacked payload.
  * @param left - First retained batch.
  * @param right - Independent second batch.
+ * @param bytecode - When present, require unchanged Python caches and identical outer files and directories.
  * @returns Application comparison with outer bundle changes reported separately.
  */
 export function compareApplications(
   left: { directory: string; asar: string; fingerprint: string | undefined },
   right: { directory: string; asar: string; fingerprint: string | undefined },
+  bytecode?: ReadonlyMap<string, string>,
 ) {
   function checked(batch: typeof left) {
     if (!batch.fingerprint) throw new Error('offline: application comparison requires two retained application batches')
@@ -81,9 +85,26 @@ export function compareApplications(
   const changes = [...new Set([...a.files.keys(), ...b.files.keys()])].filter(path => a.files.get(path) !== b.files.get(path))
   const payload = changes.filter(path => path === DESKTOP_RUNTIME_FILE || path.startsWith(unpacked))
   const outer = changes.filter(path => !payload.includes(path) && path !== 'Contents/Resources/app.asar')
+  const directories = [...new Set([...a.directories.keys(), ...b.directories.keys()])]
+    .filter(path => a.directories.get(path) !== b.directories.get(path))
+  const prefix = 'Contents/Resources/runtime/primary-runtime/dependencies/'
+  const cacheChanges = new Set<string>()
+  if (bytecode) {
+    for (const app of [a, b]) {
+      for (const [path, digest] of bytecode) {
+        const file = app.files.get(prefix + path)
+        if (!file || file.startsWith('link:') || !file.endsWith(':' + digest)) cacheChanges.add(prefix + path)
+      }
+      for (const path of app.files.keys()) {
+        if (path.startsWith(prefix) && path.endsWith('.pyc') && !bytecode.has(path.slice(prefix.length))) cacheChanges.add(path)
+      }
+    }
+  }
   const temporaryPaths = a.temporaryPaths || b.temporaryPaths
   return {
-    equal: a.asar === b.asar && !payload.length && !temporaryPaths,
+    equal: a.asar === b.asar && !payload.length && !temporaryPaths
+      && (!bytecode || (!outer.length && !directories.length && !cacheChanges.size)),
+    directories, bytecode: bytecode && { expected: bytecode.size, changed: [...cacheChanges].sort() },
     animator: [a.animator, b.animator], temporaryPaths, payload, outer,
   }
 }

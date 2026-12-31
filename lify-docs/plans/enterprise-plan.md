@@ -11,7 +11,7 @@
 - **[迁移与回退验收](../engineering/development.md#macos-旧开发目录迁移与测试版回退)**　在临时用户目录中备份并手动迁移旧开发目录。新旧目录并存、归属不明和符号链接均触发启动拒绝，原数据未变。测试版从 `0.4.0-rc.1.20261230.1` 回退到 `0.4.0-rc.1`，启动前 125 个测试目录项及文件内容一致。迁移和回退后均可打开本机模拟模型生成的历史会话，桌面设置、语言缓存和 Host 配置保持一致。
 - **[本机双包验收](../engineering/development.md#macos-测试版与候选正式版并装验收)**　macOS ARM64 上从两个 DMG 将同版本 `0.4.0-rc.1.20261230.1` 的 Lify 和 Lify Test 安装到同一临时目录。两个完整客户端按两种顺序启动，各有独立的 Host 和单实例锁，可独立退出。交叉指定环境和数据路径后，两版仍使用各自的 API 和用户目录。两个本地模拟模型分别完成对话，重启后各自恢复历史和同名存储项，未在另一版的历史缓存或模拟请求中发现对方的提问。欢迎页标识正确。本次使用临时签名和占位登录字段，未验证真实登录、正式签名或公证。
 - **待验收**　Windows x64、ARM64 已完成本地预检，未生成 EXE 或实机安装，暂不启动虚拟机。正式签名、公证及跨平台复验保留到 6.2。现有 HTTP 环境缺少传输保护，真实员工试点仍需完成传输保护验收。
-- **本机构建**　6.2 的 Dev 与 Test 打包预检已通过。Computer Use 助手的 actor 隔离问题已修复，Swift 6.1.2 下的 macOS ARM64 完整构建 12 项通过。两轮 [Test DMG 离线构建](enterprise-offline-build.md)、全新安装、升级和回退通过。[同版本复验](enterprise-acceptance.md#62-h-同版本可复现性)的本地包和运行时锁逐字节一致。[6.2-I 动画助手与应用归档](enterprise-acceptance.md#62-i-动画助手与应用归档)的助手、运行时描述文件、ASAR 和解包目录一致，应用外层与 DMG 仍有差异。Developer ID 签名及公证另验。详见[本机发布验收准备](enterprise-acceptance.md#62-本机发布验收准备)。
+- **本机构建**　6.2 的 Dev 与 Test 打包预检已通过。Computer Use 助手的 actor 隔离问题已修复，Swift 6.1.2 下的 macOS ARM64 完整构建 12 项通过。两轮 [Test DMG 离线构建](enterprise-offline-build.md)、全新安装、升级和回退通过。[同版本复验](enterprise-acceptance.md#62-h-同版本可复现性)的本地包和运行时锁逐字节一致。[6.2-J Python 字节码与应用外层](enterprise-acceptance.md#62-j-python-字节码与应用外层)已消除 168 项应用文件差异。两轮 Test 应用内容、权限和符号链接一致，DMG 摘要仍不同。Developer ID 签名及公证另验。详见[本机发布验收准备](enterprise-acceptance.md#62-本机发布验收准备)。
 
 ## 一期交付顺序
 

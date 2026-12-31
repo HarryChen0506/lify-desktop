@@ -7,6 +7,7 @@ import yaml from 'js-yaml'
 import { list } from 'tar'
 import { z } from 'zod'
 import { DESKTOP_PACKAGES_DIR, readDesktopCorePackageSet, verifyDesktopCorePackageSet } from '../../src/core-package-set.ts'
+import primary from '../../../../scripts/primary-runtime/lock.json' with { type: 'json' }
 import { compareApplications } from './application.ts'
 import { sha256 } from './inputs.ts'
 
@@ -48,15 +49,28 @@ function readBuild(directory: string) {
   return { build, runtime, packages, native, snapshots: Object.keys(lock.snapshots).length }
 }
 
-function members(file: string) {
+function members(file: string, suffix = '') {
   const hashes = new Map<string, string>()
   list({ file, strict: true, sync: true, onReadEntry(entry) {
+    if (!entry.path.endsWith(suffix)) return
     if (hashes.has(entry.path)) throw new Error('offline: duplicate tar member ' + entry.path)
     const hash = createHash('sha256')
     entry.on('data', chunk => hash.update(chunk))
     entry.on('end', () => { hashes.set(entry.path, hash.digest('hex')) })
   } })
   return hashes
+}
+
+/**
+ * Read the original bytecode from the pinned interpreter without running Python.
+ * @param downloads - Local checksum-addressed runtime archives.
+ * @returns Expected Python cache paths and SHA-256 digests relative to dependencies.
+ */
+export function lockedBytecode(downloads: string): ReadonlyMap<string, string> {
+  const digest = primary.targets['mac-arm64'].pythonSha256
+  const archive = join(downloads, digest)
+  if (sha256(archive) !== digest) throw new Error('offline: corrupt Python archive')
+  return members(archive, '.pyc')
 }
 
 /**
@@ -75,10 +89,10 @@ export function changedMembers(left: string, right: string): string[] {
  * Check packages and locks, plus retained application payloads when present.
  * @param left - First retained package or release batch.
  * @param right - Independent second batch.
- * @param requireApplication - Reject historical batches without retained application files.
+ * @param requireApplication - Require retained files when true. Supply locked bytecode for full application checks.
  * @returns Comparison to persist before failing the gate.
  */
-export function compareBuilds(left: string, right: string, requireApplication = false) {
+export function compareBuilds(left: string, right: string, requireApplication: boolean | ReadonlyMap<string, string> = false) {
   if (realpathSync(left) === realpathSync(right)) throw new Error('offline: expected distinct batches')
   const a = readBuild(left)
   const b = readBuild(right)
@@ -102,6 +116,7 @@ export function compareBuilds(left: string, right: string, requireApplication = 
     ? compareApplications(
       { directory: left, asar: a.build.asar, fingerprint: a.build.application },
       { directory: right, asar: b.build.asar, fingerprint: b.build.application },
+      typeof requireApplication === 'boolean' ? undefined : requireApplication,
     )
     : undefined
   const dependenciesEqual = differences.length === 0 && changed.length === 0 && nativeEqual

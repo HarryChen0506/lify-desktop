@@ -51,16 +51,24 @@ pnpm run lify:offline:accept --previous "$PREVIOUS" --candidate "$CANDIDATE"
 ```sh
 pnpm run lify:offline:package --retain --config "$CONFIG" --version "$VERSION" --material "$MATERIAL"
 pnpm run lify:offline:release --retain --config "$CONFIG" --version "$VERSION" --material "$MATERIAL" --previous "$PREVIOUS"
-pnpm run lify:offline:compare --application --left "$LEFT" --right "$RIGHT"
+pnpm run lify:offline:compare --full-application --left "$LEFT" --right "$RIGHT"
 ```
 
 `--retain` 在每个批次的 `runtime/desktop-packages/` 保存实际工作区包，在 `runtime/addon.tgz` 保存本轮原生包。同时在 `application/` 保存应用的 `Contents` 和打包前的 `desktop-runtime.json`。两轮都需要这些副本，请预留磁盘空间，并将副本与测试配置一起限于本机使用。源码树标识由独立副本应用跟踪文件差异后的 Git 索引计算，可区分同一提交的不同改动。单独的 `prepare` 没有安装包，不能用于这项比较。
 
 工具核对各轮 DMG 及其校验文件、包清单、各包原始字节和锁内 SHA-512，比较提交、源码树、Node、pnpm、Electron、材料校验清单、版本及完整运行时锁。输入缺失或损坏时命令失败。两轮有效但存在差异时，查看新比较批次内 `comparison.json` 的 `differences`、`changed` 和 `nativeEqual`。同名包的 `files` 列出成员内容变化。若只有归档元数据或压缩方式改变，即使该列表为空也不通过。
 
-`--application` 要求两轮都有应用副本。工具重新计算文件内容、权限和符号链接目标的摘要，核对构建记录，并检查动画助手的摘要、可执行权限、相邻清单和运行时描述文件。助手残留离线构建或动画助手临时目录标记时，比较失败。任一轮声明应用副本时自动执行这些检查。仅比较两个没有应用记录的历史批次时，可省略该选项，此时 `equal` 仅表示依赖一致。
+离线构建为打包子进程设置 `PYTHONDONTWRITEBYTECODE=1`，防止虚拟环境初始化时改写待打包的 Python 标准库。直接调用解释器的检查仍使用 `-I -B`。无需在用户终端设置环境变量，也不要清空归档自带的缓存。
 
-`dependenciesEqual` 表示依赖一致，`asarEqual` 表示 ASAR 字节一致。应用比较还要求 `application.payload` 为空，即解包目录与运行时描述文件没有差异。所有要求通过时 `equal` 才为真。`application.outer` 列出其余应用文件差异，镜像摘要见各轮 `digest`。这两项单独记录，不计入通过条件。安装、升级和回退仍须核对 `installation.json`。保留原始包及报告仅用于本机复核，不提交到 Git。
+`--full-application` 要求两轮均保留应用副本。工具重新计算文件内容、权限和符号链接目标的摘要，核对构建记录，并检查动画助手的摘要、可执行权限、相邻清单和运行时描述文件。若助手残留临时目录标记，比较失败。完整比较还会从本地下载缓存读取当前锁定的 macOS ARM64 Python 归档，核实其 SHA-256，逐项核对两份应用中运行时依赖目录的 `.pyc` 路径和内容。归档缺失或损坏时停止，不联网补齐。
+
+检查 `comparison.json`。完整比较要求 `dependenciesEqual`、`asarEqual` 和 `equal` 均为真，以下列表均为空。
+
+- `application.payload` 列出解包目录和运行时描述文件的差异。
+- `application.outer` 和 `application.directories` 分别列出其余文件及目录差异，含权限变化。
+- `application.bytecode.changed` 列出任一轮相对原始归档新增、缺失或改写的字节码。即使两轮生成相同的额外缓存也不通过。
+
+复查历史批次时，`--application` 沿用 6.2-I 的验收范围，仅要求依赖、ASAR、解包目录和运行时描述文件一致，并检查助手。省略比较选项时，任一轮有应用记录就按该范围检查，只有两轮都无应用记录时才仅比较依赖。各模式均单独记录镜像摘要，不将修改时间或 DMG 字节一致性计入 `equal`。
 
 ## 判定与留存
 

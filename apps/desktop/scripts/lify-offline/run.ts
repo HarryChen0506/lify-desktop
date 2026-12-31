@@ -22,7 +22,8 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     version: { type: 'string' }, config: { type: 'string' }, previous: { type: 'string' },
-    application: { type: 'boolean' }, retain: { type: 'boolean' }, left: { type: 'string' }, right: { type: 'string' },
+    'full-application': { type: 'boolean' }, application: { type: 'boolean' },
+    retain: { type: 'boolean' }, left: { type: 'string' }, right: { type: 'string' },
     material: { type: 'string' }, candidate: { type: 'string' }, legacy: { type: 'boolean' },
   },
 })
@@ -73,11 +74,13 @@ function report(file: string, value: object): void {
 async function run(): Promise<void> {
   console.log('Lify offline output', batch)
   mkdirSync(home)
-  if (values.application && action !== 'compare') throw new Error('offline: --application is a compare option')
+  const full = values['full-application']
+  if ((values.application || full) && action !== 'compare') throw new Error('offline: application checks require compare')
   if (action === 'compare') {
     if (!values.left || !values.right) throw new Error('offline: supply --left and --right')
-    const { compareBuilds } = await import('./compare.ts')
-    const comparison = compareBuilds(resolve(values.left), resolve(values.right), values.application)
+    const { compareBuilds, lockedBytecode } = await import('./compare.ts')
+    const comparison = compareBuilds(resolve(values.left), resolve(values.right),
+      full ? lockedBytecode(join(build, 'downloads')) : values.application)
     report('comparison', comparison)
     if (!comparison.equal) throw new Error('offline: build differences recorded in comparison.json')
     return
@@ -135,6 +138,8 @@ async function run(): Promise<void> {
   const archives = readdirSync(offline).filter(file => file.endsWith('.tgz'))
   if (archives.length !== 1) throw new Error('offline: expected one native archive')
   renameSync(join(offline, archives[0]!), join(offline, 'addon.tgz'))
+  // venv invokes ensurepip in a new interpreter without the smoke command's -B flag.
+  env.PYTHONDONTWRITEBYTECODE = '1'
   env.LIFY_OFFLINE_STAGE = action === 'prepare' ? 'prepare' : 'package'
   console.log('Lify offline stage', env.LIFY_OFFLINE_STAGE)
   execFileSync('pnpm', ['--dir', 'apps/desktop', 'run', 'package:mac:arm64:unsigned', '--build-version', values.version],

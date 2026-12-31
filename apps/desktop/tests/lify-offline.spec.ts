@@ -177,7 +177,7 @@ it.each(['runtime/desktop-packages/dsh.tgz', 'runtime/addon.tgz', 'runtime/pnpm-
   },
 )
 
-function retained(asar = 'asar', helper = 'helper', outer = 'plist') {
+function retained(asar = 'asar', helper = 'helper', outer = 'plist', cache?: string) {
   const root = batch()
   const app = join(root, 'application')
   const resources = join(app, 'Contents/Resources')
@@ -193,6 +193,11 @@ function retained(asar = 'asar', helper = 'helper', outer = 'plist') {
   writeFileSync(join(app, 'desktop-runtime.json'), JSON.stringify({ platform: 'darwin', arch: 'arm64', files }))
   writeFileSync(join(app, 'Contents/Info.plist'), outer)
   writeFileSync(join(resources, 'app.asar'), asar)
+  if (cache !== undefined) {
+    const file = join(resources, 'runtime/primary-runtime/dependencies/python/module.pyc')
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, cache)
+  }
   const build = join(root, 'build.json')
   const inspection = inspectApplication(app)
   writeFileSync(build, JSON.stringify({
@@ -223,4 +228,27 @@ it.skipIf(process.platform === 'win32')('rejects changed evidence even when the 
   expect(() => compareBuilds(root, other)).toThrow(/animator checksum/u)
   writeFileSync(binary + '.json', JSON.stringify({ platform: 'darwin-arm64', sha256: sha256(binary) }))
   expect(() => compareBuilds(root, other)).toThrow(/runtime descriptor/u)
+})
+
+it.skipIf(process.platform === 'win32')('checks both applications against the locked interpreter even when caches match each other', () => {
+  const locked = new Map([['python/module.pyc', createHash('sha256').update('original').digest('hex')]])
+  const cached = (body = 'original') => retained('asar', 'helper', 'plist', body).root
+  expect(compareBuilds(cached(), cached(), locked)).toMatchObject({
+    equal: true, application: { bytecode: { expected: 1, changed: [] } },
+  })
+  expect(compareBuilds(cached(), cached(), new Map()).equal).toBe(false)
+  expect(compareBuilds(cached('changed'), cached('changed'), locked).equal).toBe(false)
+  expect(compareBuilds(retained().root, retained().root, locked).equal).toBe(false)
+})
+
+it.skipIf(process.platform === 'win32')('enforces outer files and directory presence only for full application comparisons', () => {
+  const first = retained()
+  const second = retained()
+  const other = retained('asar', 'helper', 'other')
+  expect(compareBuilds(first.root, other.root, new Map()).equal).toBe(false)
+  expect(compareBuilds(first.root, other.root, true).equal).toBe(true)
+  mkdirSync(join(second.app, 'Contents/extra'))
+  expect(compareBuilds(first.root, second.root, new Map())).toMatchObject({
+    equal: false, application: { directories: ['Contents/extra'] },
+  })
 })
