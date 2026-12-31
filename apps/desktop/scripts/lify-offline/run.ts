@@ -3,11 +3,13 @@ import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, copyFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { unpackedDesktopPaths } from '../desktop-build-paths.mjs'
 import { loadLifyDeployment } from '../../src/lify-environment.ts'
 import { inspect, exportMaterial, importMaterial } from './material.ts'
+import { inspectApplication } from './application.ts'
+import { DESKTOP_RUNTIME_FILE } from '../../src/runtime-tree.ts'
 import { sha256, verifyArchives } from './inputs.ts'
 
 const root = resolve(import.meta.dirname, '../../../..')
@@ -20,7 +22,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     version: { type: 'string' }, config: { type: 'string' }, previous: { type: 'string' },
-    retain: { type: 'boolean' }, left: { type: 'string' }, right: { type: 'string' },
+    application: { type: 'boolean' }, retain: { type: 'boolean' }, left: { type: 'string' }, right: { type: 'string' },
     material: { type: 'string' }, candidate: { type: 'string' }, legacy: { type: 'boolean' },
   },
 })
@@ -71,10 +73,11 @@ function report(file: string, value: object): void {
 async function run(): Promise<void> {
   console.log('Lify offline output', batch)
   mkdirSync(home)
+  if (values.application && action !== 'compare') throw new Error('offline: --application is a compare option')
   if (action === 'compare') {
     if (!values.left || !values.right) throw new Error('offline: supply --left and --right')
     const { compareBuilds } = await import('./compare.ts')
-    const comparison = compareBuilds(resolve(values.left), resolve(values.right))
+    const comparison = compareBuilds(resolve(values.left), resolve(values.right), values.application)
     report('comparison', comparison)
     if (!comparison.equal) throw new Error('offline: build differences recorded in comparison.json')
     return
@@ -160,7 +163,15 @@ async function run(): Promise<void> {
   const { resources } = unpackedDesktopPaths(artifacts, 'mac-arm64', 'Lify Test')
   const digest = sha256(candidate)
   writeFileSync(candidate + '.sha256', digest + '  ' + basename(candidate) + '\n')
-  report('build', { ...evidence, digest, asar: sha256(join(resources, 'app.asar')) })
+  let application: string | undefined
+  if (values.retain) {
+    const retained = join(batch, 'application')
+    mkdirSync(retained)
+    cloneDirectory(dirname(resources), join(retained, 'Contents'))
+    copyFileSync(join(target, 'dsh', DESKTOP_RUNTIME_FILE), join(retained, DESKTOP_RUNTIME_FILE))
+    application = inspectApplication(retained).fingerprint
+  }
+  report('build', { ...evidence, digest, asar: sha256(join(resources, 'app.asar')), application })
   if (action === 'release' && values.previous) {
     const { accept } = await import('./accept.ts')
     report('installation', await accept(resolve(values.previous), candidate, values.legacy === true, (app) => {

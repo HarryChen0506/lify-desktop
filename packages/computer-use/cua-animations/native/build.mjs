@@ -9,7 +9,7 @@
  */
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -51,8 +51,15 @@ mkdirSync(bin, { recursive: true })
 
 /** Build the Swift package and copy its Metal source, and return the executable's path. */
 function buildMacOS(scratch) {
-  run('/usr/bin/xcrun', ['swift', 'build', '--package-path', root, '--scratch-path', scratch, '--configuration', 'release',
-    '--product', 'dsh-cua-animator', '--arch', arch === 'x64' ? 'x86_64' : 'arm64'])
+  // dsymutil resolves relative object paths from the package root. Keep module cache paths intact.
+  const workspace = realpathSync(scratch)
+  for (const input of ['Package.swift', 'macos', 'tests/swift']) {
+    cpSync(resolve(root, input), resolve(workspace, input), { recursive: true })
+  }
+  run('/usr/bin/xcrun', ['swift', 'build', '--package-path', workspace, '--scratch-path', workspace, '--configuration', 'release',
+    '--product', 'dsh-cua-animator', '--arch', arch === 'x64' ? 'x86_64' : 'arm64',
+    '-Xswiftc', '-debug-prefix-map', '-Xswiftc', workspace + '/macos=/src/animator/macos',
+    '-Xlinker', '-oso_prefix', '-Xlinker', workspace + '/', '-Xlinker', '-reproducible'])
   const output = resolve(bin, 'dsh-cua-animator')
   // Rewriting a previously launched Mach-O in place can leave macOS using its old code signature.
   const staging = mkdtempSync(resolve(bin, '.animator-'))

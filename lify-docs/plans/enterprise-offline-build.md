@@ -51,14 +51,16 @@ pnpm run lify:offline:accept --previous "$PREVIOUS" --candidate "$CANDIDATE"
 ```sh
 pnpm run lify:offline:package --retain --config "$CONFIG" --version "$VERSION" --material "$MATERIAL"
 pnpm run lify:offline:release --retain --config "$CONFIG" --version "$VERSION" --material "$MATERIAL" --previous "$PREVIOUS"
-pnpm run lify:offline:compare --left "$LEFT" --right "$RIGHT"
+pnpm run lify:offline:compare --application --left "$LEFT" --right "$RIGHT"
 ```
 
-`--retain` 在每个批次的 `runtime/desktop-packages/` 保存实际工作区包，在 `runtime/addon.tgz` 保存本轮原生包。比较需要两轮都保留这些文件。源码树标识由独立副本应用跟踪文件差异后的 Git 索引计算，可区分同一提交的不同改动。单独的 `prepare` 没有安装包，不能用于这项比较。
+`--retain` 在每个批次的 `runtime/desktop-packages/` 保存实际工作区包，在 `runtime/addon.tgz` 保存本轮原生包。同时在 `application/` 保存应用的 `Contents` 和打包前的 `desktop-runtime.json`。两轮都需要这些副本，请预留磁盘空间，并将副本与测试配置一起限于本机使用。源码树标识由独立副本应用跟踪文件差异后的 Git 索引计算，可区分同一提交的不同改动。单独的 `prepare` 没有安装包，不能用于这项比较。
 
 工具核对各轮 DMG 及其校验文件、包清单、各包原始字节和锁内 SHA-512，比较提交、源码树、Node、pnpm、Electron、材料校验清单、版本及完整运行时锁。输入缺失或损坏时命令失败。两轮有效但存在差异时，查看新比较批次内 `comparison.json` 的 `differences`、`changed` 和 `nativeEqual`。同名包的 `files` 列出成员内容变化。若只有归档元数据或压缩方式改变，即使该列表为空也不通过。
 
-`equal` 仅判定依赖构建是否可复现。另看 `asarEqual` 及各轮镜像摘要，分别判断应用归档和分发容器是否一致。安装、升级和回退仍须核对 `installation.json`。保留原始包及报告仅用于本机复核，不提交到 Git。
+`--application` 要求两轮都有应用副本。工具重新计算文件内容、权限和符号链接目标的摘要，核对构建记录，并检查动画助手的摘要、可执行权限、相邻清单和运行时描述文件。助手残留离线构建或动画助手临时目录标记时，比较失败。任一轮声明应用副本时自动执行这些检查。仅比较两个没有应用记录的历史批次时，可省略该选项，此时 `equal` 仅表示依赖一致。
+
+`dependenciesEqual` 表示依赖一致，`asarEqual` 表示 ASAR 字节一致。应用比较还要求 `application.payload` 为空，即解包目录与运行时描述文件没有差异。所有要求通过时 `equal` 才为真。`application.outer` 列出其余应用文件差异，镜像摘要见各轮 `digest`。这两项单独记录，不计入通过条件。安装、升级和回退仍须核对 `installation.json`。保留原始包及报告仅用于本机复核，不提交到 Git。
 
 ## 判定与留存
 

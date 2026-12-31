@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { inspectApplication } from '../scripts/lify-offline/application.ts'
 import { compareBuilds } from '../scripts/lify-offline/compare.ts'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -175,3 +176,51 @@ it.each(['runtime/desktop-packages/dsh.tgz', 'runtime/addon.tgz', 'runtime/pnpm-
     expect(() => compareBuilds(batch(), second)).toThrow(/integrity|inconsistent|mismatch/u)
   },
 )
+
+function retained(asar = 'asar', helper = 'helper', outer = 'plist') {
+  const root = batch()
+  const app = join(root, 'application')
+  const resources = join(app, 'Contents/Resources')
+  const unpacked = join(resources, 'app.asar.unpacked/dsh')
+  const path = 'node_modules/@deepseek-ai/dsh-cua-animations/native/bin/darwin-arm64/dsh-cua-animator'
+  const binary = join(unpacked, path)
+  mkdirSync(dirname(binary), { recursive: true })
+  writeFileSync(binary, helper, { mode: 0o755 })
+  writeFileSync(binary + '.json', JSON.stringify({ platform: 'darwin-arm64', sha256: sha256(binary) }))
+  const files = [path, path + '.json'].map(name => ({
+    path: name, sha256: sha256(join(unpacked, name)), executable: name === path, bytes: readFileSync(join(unpacked, name)).length,
+  }))
+  writeFileSync(join(app, 'desktop-runtime.json'), JSON.stringify({ platform: 'darwin', arch: 'arm64', files }))
+  writeFileSync(join(app, 'Contents/Info.plist'), outer)
+  writeFileSync(join(resources, 'app.asar'), asar)
+  const build = join(root, 'build.json')
+  const inspection = inspectApplication(app)
+  writeFileSync(build, JSON.stringify({
+    ...JSON.parse(readFileSync(build, 'utf8')), application: inspection.fingerprint, asar: inspection.asar,
+  }))
+  return { root, binary, app }
+}
+
+it.skipIf(process.platform === 'win32')('requires matching retained payloads and reports outer bundle differences separately', () => {
+  const { root } = retained()
+  expect(() => compareBuilds(batch(), batch(), true)).toThrow(/retained/u)
+  expect(() => compareBuilds(root, batch())).toThrow(/retained/u)
+  expect(compareBuilds(root, retained('asar', 'helper', 'other').root, true)).toMatchObject({
+    equal: true, application: { outer: ['Contents/Info.plist'], payload: [] },
+  })
+  expect(compareBuilds(root, retained('other').root)).toMatchObject({ equal: false, asarEqual: false })
+  expect(compareBuilds(root, retained('asar', 'other').root)).toMatchObject({ equal: false, asarEqual: true })
+  const leak = () => retained('asar', '/tmp/dsh-cua-animator-abcdef/file').root
+  expect(compareBuilds(leak(), leak())).toMatchObject({ equal: false, application: { temporaryPaths: true } })
+})
+
+it.skipIf(process.platform === 'win32')('rejects changed evidence even when the original build records match', () => {
+  const { root, binary, app } = retained()
+  const other = retained().root
+  writeFileSync(join(app, 'Contents/Info.plist'), 'changed')
+  expect(() => compareBuilds(root, other)).toThrow(/modified application/u)
+  writeFileSync(binary, 'tampered')
+  expect(() => compareBuilds(root, other)).toThrow(/animator checksum/u)
+  writeFileSync(binary + '.json', JSON.stringify({ platform: 'darwin-arm64', sha256: sha256(binary) }))
+  expect(() => compareBuilds(root, other)).toThrow(/runtime descriptor/u)
+})

@@ -32,6 +32,8 @@ Turning on [Computer Use](../cua/README.md) also loads **Computer use animations
 
 Desktop builds the animator during packaging. In a source checkout, `pnpm run build` warns and skips the animator if the Swift toolchain on macOS or the .NET SDK on Windows is missing. With the toolchain installed, run `pnpm --dir packages/computer-use/cua-animations run build:native` from the repository root or `pnpm run build:native` inside the installed package.
 
+The macOS release build compiles a temporary Swift package with a fixed source prefix and relative object paths. The linker sets object timestamps to zero so independent builds with the same toolchain can produce identical executables.
+
 ### What appears
 
 Reading or operating a selected window lights its border when the operation finishes. When `app.activate()` or `app.show()` names no window, the animator lights the window that the operation brings forward or restores. The border follows the window as it moves or resizes and disappears when the window closes, is minimized or leaves the screen.

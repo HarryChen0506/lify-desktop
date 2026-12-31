@@ -7,11 +7,12 @@ import yaml from 'js-yaml'
 import { list } from 'tar'
 import { z } from 'zod'
 import { DESKTOP_PACKAGES_DIR, readDesktopCorePackageSet, verifyDesktopCorePackageSet } from '../../src/core-package-set.ts'
+import { compareApplications } from './application.ts'
 import { sha256 } from './inputs.ts'
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/u)
 const buildSchema = z.object({
-  electron: z.string().min(1), pnpm: z.string().min(1),
+  application: digest.optional(), electron: z.string().min(1), pnpm: z.string().min(1),
   revision: z.string().min(1), sourceTree: z.string().min(1), node: z.string().min(1), materials: digest,
   version: z.string().regex(/^[0-9A-Za-z.+_-]+$/u), packageSet: digest, runtimeLock: digest, digest, asar: digest,
 })
@@ -71,12 +72,13 @@ export function changedMembers(left: string, right: string): string[] {
 }
 
 /**
- * Require matching inputs and byte-identical package sets and locks. DMG and ASAR digests are reported separately.
+ * Check packages and locks, plus retained application payloads when present.
  * @param left - First retained package or release batch.
  * @param right - Independent second batch.
+ * @param requireApplication - Reject historical batches without retained application files.
  * @returns Comparison to persist before failing the gate.
  */
-export function compareBuilds(left: string, right: string) {
+export function compareBuilds(left: string, right: string, requireApplication = false) {
   if (realpathSync(left) === realpathSync(right)) throw new Error('offline: expected distinct batches')
   const a = readBuild(left)
   const b = readBuild(right)
@@ -96,8 +98,15 @@ export function compareBuilds(left: string, right: string) {
     changed.push({ name, left: x?.integrity, right: y?.integrity, files })
   }
   const nativeEqual = a.native === b.native
+  const application = requireApplication || a.build.application || b.build.application
+    ? compareApplications(
+      { directory: left, asar: a.build.asar, fingerprint: a.build.application },
+      { directory: right, asar: b.build.asar, fingerprint: b.build.application },
+    )
+    : undefined
+  const dependenciesEqual = differences.length === 0 && changed.length === 0 && nativeEqual
   return {
-    equal: differences.length === 0 && changed.length === 0 && nativeEqual,
+    equal: dependenciesEqual && application?.equal !== false, dependenciesEqual, application,
     differences, changed, nativeEqual, packages: [first.size, second.size], snapshots: [a.snapshots, b.snapshots],
     asarEqual: a.build.asar === b.build.asar, builds: [a.build, b.build],
   }

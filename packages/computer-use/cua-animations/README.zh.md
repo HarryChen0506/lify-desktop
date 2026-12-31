@@ -32,6 +32,8 @@ kind: "package-reference"
 
 Desktop 在打包时构建 animator。在源码检出中，如果 macOS 缺少 Swift 工具链或 Windows 缺少 .NET SDK，`pnpm run build` 会警告并跳过 animator。安装工具链后，可在仓库根目录运行 `pnpm --dir packages/computer-use/cua-animations run build:native`，或在已安装的包目录中运行 `pnpm run build:native`。
 
+macOS 发布构建在临时目录中编译 Swift 包，使用固定的源码路径前缀和相对对象文件路径。链接器将对象文件时间戳置零，使同一工具链下的独立构建可以生成相同的可执行文件。
+
 ### 显示的内容
 
 读取或操作选定窗口时，操作结束后该窗口的边框亮起。未指定窗口的 `app.activate()` 或 `app.show()` 会点亮本次操作带到前台或恢复的窗口。窗口移动或缩放时边框跟随，窗口关闭、最小化或离开屏幕时边框随即消失。
