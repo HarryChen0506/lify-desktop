@@ -1,0 +1,154 @@
+/** Local macOS Test build driver. Each invocation owns its checkout, store and application profiles. */
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, copyFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { basename, join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+import { loadLifyDeployment } from '../../src/lify-environment.ts'
+import { inspect, exportMaterial, importMaterial } from './material.ts'
+import { sha256, verifyArchives } from './inputs.ts'
+
+const root = resolve(import.meta.dirname, '../../../..')
+const lock = join(root, 'pnpm-lock.yaml')
+const build = join(root, 'apps/desktop/.desktop-build')
+const cache = join(homedir(), 'Library/Caches')
+const metadata = join(cache, 'pnpm')
+const require = createRequire(import.meta.url)
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    version: { type: 'string' }, config: { type: 'string' }, previous: { type: 'string' },
+    material: { type: 'string' }, candidate: { type: 'string' }, legacy: { type: 'boolean' },
+  },
+})
+const [action] = positionals
+if (!action || positionals.length !== 1 || !['audit', 'export', 'verify', 'prepare', 'package', 'accept', 'release'].includes(action)) {
+  throw new Error('offline: expected audit, export, verify, prepare, package, accept or release')
+}
+if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('offline: macOS ARM64 required')
+if (process.env.LIFY_ENV && process.env.LIFY_ENV !== 'test') throw new Error('offline: Test only')
+const reports = join(build, 'local-acceptance/offline')
+mkdirSync(reports, { recursive: true, mode: 0o700 })
+const batch = mkdtempSync(join(reports, action + '-'))
+const scratch = mkdtempSync(join(tmpdir(), 'lify-offline-'))
+const source = join(scratch, 'source')
+const home = join(scratch, 'home')
+const target = join(source, 'apps/desktop/.desktop-build/targets/mac-arm64')
+const offline = join(target, 'offline')
+const proxy = 'http://127.0.0.1:9'
+const env: NodeJS.ProcessEnv = {
+  PATH: process.env.PATH, HOME: home, CFFIXED_USER_HOME: home, LANG: 'en_US.UTF-8',
+  COREPACK_ENABLE_NETWORK: '0', CARGO_NET_OFFLINE: 'true', npm_config_offline: 'true',
+  pnpm_config_offline: 'true', pnpm_config_verify_deps_before_run: 'false',
+  NODE_USE_ENV_PROXY: '1', HTTP_PROXY: proxy, HTTPS_PROXY: proxy, http_proxy: proxy, https_proxy: proxy,
+  NO_PROXY: 'localhost,127.0.0.1,::1', ELECTRON_BUILDER_CACHE: join(scratch, 'builder'),
+  DSH_DESKTOP_NPM_REGISTRY: 'https://registry.npmmirror.com', LIFY_ENV: 'test', DSH_DESKTOP_UNSIGNED: '1',
+}
+function command(program: string, args: string[], cwd = root): string {
+  return execFileSync(program, args, { cwd, env, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }).trim()
+}
+function cloneDirectory(from: string, to: string): void {
+  command('/bin/cp', ['-cR', from, to])
+}
+function snapshot(directories: string[]): void {
+  command('git', ['clone', '--quiet', '--local', '--no-hardlinks', root, source])
+  const diff = execFileSync('git', ['diff', '--binary', 'HEAD', '--'], { cwd: root, env, maxBuffer: 32 * 1024 * 1024 })
+  if (diff.length) execFileSync('git', ['apply', '-'], { input: diff, cwd: source, env })
+  for (const dir of directories) {
+    const modules = join(root, dir, 'node_modules')
+    if (existsSync(modules)) cloneDirectory(modules, join(source, dir, 'node_modules'))
+  }
+  if (sha256(join(source, 'pnpm-lock.yaml')) !== sha256(lock)) throw new Error('offline: checkout lock mismatch')
+}
+function report(file: string, value: object): void {
+  writeFileSync(join(batch, file + '.json'), JSON.stringify(value, null, 2) + '\n')
+}
+async function run(): Promise<void> {
+  console.log('Lify offline output', batch)
+  mkdirSync(home)
+  const revision = command('git', ['rev-parse', 'HEAD'])
+  const pnpm = command('pnpm', ['--version'])
+  if (require('../../../../package.json').packageManager !== 'pnpm@' + pnpm) throw new Error('offline: pnpm version mismatch')
+  if (action === 'verify') {
+    if (!values.material) throw new Error('offline: supply --material')
+    importMaterial(resolve(values.material), lock, join(scratch, 'verify'))
+    report('verification', { revision, pnpm, verified: true })
+    return
+  }
+  if (action === 'accept') {
+    if (!values.previous || !values.candidate) throw new Error('offline: supply --previous and --candidate')
+    const { accept } = await import('./accept.ts')
+    report('installation', await accept(resolve(values.previous), resolve(values.candidate), values.legacy === true))
+    return
+  }
+  if (action === 'export' && values.material) throw new Error('offline: export does not consume --material')
+  const input = values.material ? join(scratch, 'import') : metadata
+  if (values.material) importMaterial(resolve(values.material), lock, input)
+  const { inventory, directories } = inspect(lock, input)
+  if (sha256(join(root, 'node_modules/.pnpm/lock.yaml')) !== inventory.lock) throw new Error('offline: installed workspace lock mismatch')
+  const version = require('electron/package.json').version
+  const [electron] = globSync('*/electron-v' + version + '-darwin-arm64.zip', { cwd: join(cache, 'electron') })
+  if (!electron) throw new Error('offline: missing Electron ' + version)
+  const zip = verifyArchives(join(build, 'downloads'), join(cache, 'electron', electron))
+  const store = join(homedir(), 'Library/pnpm/store')
+  if (!existsSync(join(store, 'v11/index.db'))) throw new Error('offline: missing pnpm store v11')
+  const dirty = command('git', ['status', '--porcelain']).length > 0
+  report('audit', { revision, dirty, pnpm, electron: version, lock: inventory.lock, metadata: Object.keys(inventory.files).length })
+  if (action === 'audit') return
+  const material = values.material ? resolve(values.material) : join(batch, 'material')
+  if (!values.material) exportMaterial(material, metadata, inventory, `Desktop ${revision}, dirty=${dirty}, pnpm ${pnpm}`)
+  if (action === 'export') return
+  if (!values.config || !values.version || values.version === 'auto') throw new Error('offline: supply --config and explicit --version')
+  if (action === 'release' && !values.previous) throw new Error('offline: supply --previous')
+  env.LIFY_PORTALS = resolve(values.config, 'portals.json')
+  env.LIFY_CONFIG = resolve(values.config, 'test.json')
+  env.LIFY_TEST_SHA256 = readFileSync(resolve(values.config, 'test.sha256'), 'utf8').trim()
+  loadLifyDeployment(env)
+  snapshot(directories)
+  const isolated = join(source, 'apps/desktop/.desktop-build')
+  mkdirSync(offline, { recursive: true })
+  if (values.material) renameSync(input, join(offline, 'cache'))
+  else importMaterial(material, lock, join(offline, 'cache'))
+  cloneDirectory(store, join(isolated, 'pnpm-store'))
+  cloneDirectory(join(build, 'downloads'), join(isolated, 'downloads'))
+  cloneDirectory(join(cache, 'electron-builder'), env.ELECTRON_BUILDER_CACHE!)
+  copyFileSync(zip, join(offline, 'electron.zip'))
+  const native = join(source, 'native/system/packages/darwin-arm64')
+  command('pnpm', ['run', 'build:native-system'], source)
+  command('pnpm', ['pack', '--pack-destination', offline], native)
+  const archives = readdirSync(offline).filter(file => file.endsWith('.tgz'))
+  if (archives.length !== 1) throw new Error('offline: expected one native archive')
+  renameSync(join(offline, archives[0]!), join(offline, 'addon.tgz'))
+  env.LIFY_OFFLINE_STAGE = action === 'prepare' ? 'prepare' : 'package'
+  console.log('Lify offline stage', env.LIFY_OFFLINE_STAGE)
+  execFileSync('pnpm', ['--dir', 'apps/desktop', 'run', 'package:mac:arm64:unsigned', '--build-version', values.version],
+    { cwd: source, env, stdio: 'inherit' })
+  const runtime = join(batch, 'runtime')
+  mkdirSync(runtime)
+  copyFileSync(join(offline, 'pnpm-lock.yaml'), join(runtime, 'pnpm-lock.yaml'))
+  copyFileSync(join(target, 'package-set/desktop-packages.json'), join(runtime, 'desktop-packages.json'))
+  const evidence = { revision, dirty, version: values.version, runtimeLock: sha256(join(runtime, 'pnpm-lock.yaml')) }
+  if (action === 'prepare') {
+    report('prepare', evidence)
+    return
+  }
+  const file = 'Lify-Test-' + values.version + '-mac-arm64-unsigned.dmg'
+  const candidate = join(batch, file)
+  copyFileSync(join(target, 'lify/test/unsigned-artifacts', file), candidate)
+  const digest = sha256(candidate)
+  writeFileSync(candidate + '.sha256', digest + '  ' + basename(candidate) + '\n')
+  report('build', { ...evidence, digest })
+  if (action === 'release' && values.previous) {
+    const { accept } = await import('./accept.ts')
+    report('installation', await accept(resolve(values.previous), candidate, values.legacy === true, (app) => {
+      command(process.execPath, ['--import', 'tsx/esm', 'apps/desktop/scripts/lify-offline/smoke.ts', app, target], source)
+    }))
+  }
+}
+
+try {
+  await run()
+} finally {
+  rmSync(scratch, { recursive: true, force: true })
+}

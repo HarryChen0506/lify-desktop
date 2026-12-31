@@ -5,6 +5,7 @@ import { chmodSync, cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { offlineStage, verifyArchives } from './lify-offline/inputs.ts'
 import { downloadArtifact } from '@electron/get'
 import extractZip from 'extract-zip'
 import { readPrimaryRuntime } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
@@ -25,8 +26,11 @@ async function prepareElectron({ platform, arch }: DesktopTarget): Promise<strin
   const { version } = require('electron/package.json') as { version: string }
   // Use the checksums shipped with the locked Electron package, including for offline cache hits.
   const checksums = require('electron/checksums.json') as Record<string, string>
-  const archive = await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'download:electron',
-    () => downloadArtifact({ version, platform, arch, artifactName: 'electron', checksums, cacheRoot: BUILD_PATHS.downloads }))
+  const offline = offlineStage(process.env.LIFY_OFFLINE_STAGE, process.env.LIFY_ENV, resolveDesktopBuildTarget(), process.env.DSH_DESKTOP_UNSIGNED === '1')
+  const archive = offline
+    ? verifyArchives(BUILD_PATHS.downloads, join(BUILD_PATHS.root, 'offline', 'electron.zip'))
+    : await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'download:electron',
+      () => downloadArtifact({ version, platform, arch, artifactName: 'electron', checksums, cacheRoot: BUILD_PATHS.downloads }))
   rmSync(BUILD_PATHS.electron, { recursive: true, force: true })
   await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'extract:electron', () => extractZip(archive, { dir: BUILD_PATHS.electron }))
   const executable = preparedElectronExecutable(BUILD_PATHS.electron, platform)

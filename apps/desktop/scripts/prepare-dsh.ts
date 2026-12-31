@@ -2,6 +2,8 @@
 
 import { resolveMacOSSignatureCacheDirectory } from './macos-signature-cache-directory.mjs'
 import { packagingStep } from './packaging-step.mjs'
+import { offlineStage, verifyOffice } from './lify-offline/inputs.ts'
+import { prepareOfflineLock } from './lify-offline/lock.ts'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { createHash } from 'node:crypto'
@@ -44,6 +46,8 @@ import { selectOfficeEngine } from '../../../scripts/libreoffice-packages.mjs'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
 const BUILD_PATHS = resolveDesktopTargetBuildPaths()
+const offline = offlineStage(process.env.LIFY_OFFLINE_STAGE, process.env.LIFY_ENV, resolveDesktopBuildTarget(), process.env.DSH_DESKTOP_UNSIGNED === '1')
+const offlineRoot = join(BUILD_PATHS.root, 'offline')
 const DSH_OUTPUT_ROOT = BUILD_PATHS.dsh
 const BUILD_ROOT = mkdtempSync(join(tmpdir(), 'dsh-desktop-runtime-'))
 const STORE_ROOT = BUILD_PATHS.pnpmStore
@@ -93,6 +97,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
       `--config.registry=${registry}`,
       `--config.store-dir=${STORE_ROOT}`,
       '--config.verify-store-integrity=true',
+      ...(offline ? ['--offline', '--config.cache-dir=' + join(offlineRoot, 'cache')] : []),
       '--config.package-import-method=copy',
       '--config.enable-global-virtual-store=false',
       `--config.userconfig=${userConfig}`,
@@ -141,7 +146,10 @@ async function main(): Promise<void> {
       createRuntimeProjectMetadata(BUILD_ROOT, release)
       return prepareRuntimePatches(BUILD_ROOT, resolve(APP_ROOT, '..', '..'))
     })
-    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:lockfile', () => runPnpm(['install', '--lockfile-only']))
+    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:lockfile', () => {
+      if (offline) prepareOfflineLock(BUILD_ROOT, readDesktopCorePackageSet(BUILD_ROOT, release.version), patches, offlineRoot)
+      return runPnpm(['install', '--lockfile-only', ...(offline ? ['--frozen-lockfile'] : [])])
+    })
     verifyRuntimePatches(BUILD_ROOT, patches)
     const lockfile = readFileSync(join(BUILD_ROOT, 'pnpm-lock.yaml'), 'utf8')
     console.log(`desktop runtime: lockfile sha256 ${createHash('sha256').update(lockfile).digest('hex')}`)
@@ -149,6 +157,7 @@ async function main(): Promise<void> {
       lockfile,
       readDesktopCorePackageSet(BUILD_ROOT, release.version),
     )
+    if (offline) writeFileSync(join(offlineRoot, 'pnpm-lock.yaml'), lockfile)
     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:install', () => runPnpm(['install', '--prod', '--frozen-lockfile', '--trust-lockfile']))
     const packageSet = readDesktopCorePackageSet(BUILD_ROOT, release.version)
     const targetName = resolveDesktopBuildTarget()
@@ -182,6 +191,7 @@ async function main(): Promise<void> {
     if (!existsSync(join(DSH_OUTPUT_ROOT, 'node_modules', '@deepseek-ai', `libreoffice-kit-${officeEngine}`, 'prebuilds.json'))) {
       throw new Error(`desktop runtime: missing required LibreOffice engine ${officeEngine}`)
     }
+    if (offline) console.log('offline: verified Office files', verifyOffice(join(DSH_OUTPUT_ROOT, 'node_modules')))
     if (target.platform === 'win32') {
       verifyWindowsCuaHelper(DSH_OUTPUT_ROOT, target.arch)
       verifyAppCastHelper(DSH_OUTPUT_ROOT, target.arch,

@@ -17,6 +17,7 @@
 | 开发计划 | [第 3.1 步决策记录](plans/enterprise-decisions.md) | 44 项已确认决策与任务编号 |
 | 开发计划 | [企业版分期计划](plans/enterprise-plan.md) | 交付顺序、试点验收、发布和回退 |
 | 开发计划 | [企业版模拟验收](plans/enterprise-acceptance.md) | 第 4.6 步结果、脱敏样例和复验步骤 |
+| 开发计划 | [macOS ARM64 离线构建](plans/enterprise-offline-build.md) | Test 依赖校验、两轮出包和安装回退 |
 | 开发计划 | [企业版开发交接](plans/enterprise-handoff.md) | 当前进度、本机证据及未验收范围 |
 | 工程维护 | [本地开发](engineering/development.md) | 数据目录、构建启动、环境清单、打包和 PR 检查 |
 | 工程维护 | [同步上游](engineering/upstream-sync.md) | 更新 master、验证同步分支和合并到 dev |

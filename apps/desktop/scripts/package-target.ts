@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { offlineStage } from './lify-offline/inputs.ts'
 import { parseArgs } from 'node:util'
 import { join, resolve } from 'node:path'
 import {
@@ -357,6 +358,8 @@ async function resolveRequestedBuildVersion(
 async function main(): Promise<void> {
   const invocation = parseDesktopPackageInvocation(process.argv.slice(2))
   const { target } = invocation
+  const stage = offlineStage(process.env.LIFY_OFFLINE_STAGE, process.env.LIFY_ENV, target.name, invocation.unsigned)
+  if (stage && (!invocation.requestedBuildVersion || invocation.directory)) throw new Error('Lify offline requires an explicit DMG version')
   if (invocation.skipNotarization) {
     process.stdout.write('desktop package: skipping notarization and stapling; internal debugging only, not qualified for distribution or update publishing\n')
   }
@@ -412,6 +415,7 @@ async function main(): Promise<void> {
     } else {
       await packagingStep(run.directory, target.platform === 'linux' ? 'linux-package' : 'windows-package', () => packageTarget(invocation, environment, run), secrets)
     }
+    if (stage === 'prepare') { success = true; return }
     if (!invocation.directory && !invocation.prepareOnly) {
       const output = desktopArtifactOutput(desktopTargetBuildPaths(target.name, environment), invocation)
       const extension = { darwin: 'dmg', win32: 'exe', linux: 'AppImage' }[target.platform]
@@ -584,7 +588,7 @@ export async function packageTarget(
   await execute(['run', 'prepare:packages'], targetEnv)
   await execute(['run', 'prepare:dsh', ...(signPrimaryRuntime ? ['--defer-runtime-smoke'] : [])], downloadEnv)
   if (signPrimaryRuntime) await execute(['run', 'sign:primary-runtime', '--dsh'], electronBuilderEnv)
-  if (invocation.prepareOnly) return
+  if (invocation.prepareOnly || offlineStage(environment.LIFY_OFFLINE_STAGE, environment.LIFY_ENV, target.name, invocation.unsigned) === 'prepare') return
   const buildMacArtifact = (artifact: DesktopPrepackagedArtifact) => execute(
     desktopElectronBuilderArguments(target, false, artifact), artifact.format === 'zip'
       ? { ...electronBuilderEnv, ELECTRON_BUILDER_COMPRESSION_LEVEL: String(mac?.zipCompressionLevel) }

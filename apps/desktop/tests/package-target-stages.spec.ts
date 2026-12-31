@@ -489,3 +489,12 @@ it.each([undefined, '7'])('applies file-owned compression only to the final nota
   expect(dmg?.[3].env.ELECTRON_BUILDER_COMPRESSION_LEVEL).toBe('9')
   expect(writeFileSync).toHaveBeenCalledOnce()
 })
+
+it('stops offline Test preparation after the runtime smoke without invoking the installer builder', async () => {
+  const { run, stages } = supervisor()
+  const invocation = parseDesktopPackageInvocation(['mac-arm64', '--unsigned', '--build-version', '0.4.0-rc.1.20261231.2'], 'darwin', 'arm64')
+  await packageTarget(invocation, { ...environment, LIFY_ENV: 'test', LIFY_OFFLINE_STAGE: 'prepare' }, run)
+  expect(stages.at(-1)).toBe('run prepare:dsh')
+  expect(stages.some(stage => stage.includes('electron-builder'))).toBe(false)
+  expect(run.run.mock.calls.at(-1)?.[3].env).toMatchObject({ LIFY_OFFLINE_STAGE: 'prepare', DSH_DESKTOP_UNSIGNED: '1' })
+})

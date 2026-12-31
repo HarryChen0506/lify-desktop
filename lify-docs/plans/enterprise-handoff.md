@@ -1,4 +1,4 @@
-# Lify 企业版开发交接 · 2026-12-30
+# Lify 企业版开发交接 · 2026-12-31
 
 分支 `feature/enterprise-login`。已完成[环境隔离及桌面热更新](../engineering/development.md#构建与启动)。第 4.5 步反馈与诊断已提交。第 4.6 步已完成 [macOS 模拟验收](enterprise-acceptance.md)，5.1 至 5.4 已在 Portal 分支 `feature/lify-desktop-auth` 实现并通过 [6.1 本地联合验收](enterprise-acceptance.md#本地联合验收)。Windows 只做了此前的本地预检。
 
@@ -22,10 +22,10 @@
 - **工作区隔离**　macOS Electron 通过本机 Host 验证林示例 → 陈示例 → 林示例、多窗口存储隔离、离线重启、会话文本搜索、草稿重连保留及勾选清除。目录测试覆盖旧数据、项目文件、凭证与链接替换。企业欢迎页保留为账号窗口。真实模型和第三方插件联调待安排。
 - **离线授权与配置**　macOS Electron 已验证加密记录离线重启、重新连接和退出。回环测试覆盖配置更新及降级、签名错误、回拨、到期、撤权、临时登录和版本不兼容。验签与在线检查见 `src/lify-policy.ts`、`src/lify-policy-client.ts`。
 - **双包隔离**　同版本 `0.4.0-rc.1.20261230.1` 的 Lify 和 Lify Test 在临时用户目录并装，分别使用 `~/.lify` 和 `~/.lify-test`。两种启动顺序、重复启动、独立退出、历史会话和存储隔离均通过。使用本地模拟模型与占位登录字段，未验证真实登录。验收包来自提交前的工作区，不能作为发布产物。
-- **发布限制**　macOS 本机验收可生成未签名的 Test DMG，App 使用临时签名。正式发布需要受保护任务、干净提交、审核清单、签名和 macOS 公证。6.2 已修复 Computer Use 助手的 Swift actor 隔离编译问题，隔离副本的 macOS ARM64 完整构建 12 项通过。新 DMG 和安装验收受本机离线依赖缓存阻塞。详见[本机发布验收准备](enterprise-acceptance.md#62-本机发布验收准备)。
+- **发布限制**　macOS 本机验收可生成未签名的 Test DMG，App 使用临时签名。正式发布需要受保护任务、干净提交、审核清单、签名和 macOS 公证。6.2 已修复 Computer Use 助手的 Swift actor 隔离编译问题，隔离副本的 macOS ARM64 完整构建 12 项通过。两轮 Test DMG 出包、安装、升级与回退通过，按[离线构建手册](enterprise-offline-build.md)复验。详见[本机发布验收准备](enterprise-acceptance.md#62-本机发布验收准备)。
 - **Windows**　用户选择暂不启动虚拟机。x64 和 ARM64 各三套配置已检查，12 个测试文件共 284 项通过。安装标识、默认目录、更新缓存按环境分离，同一环境的两种架构共用安装标识。未生成 EXE，未实际操作注册表或安装应用。
 
-本机证据位于 `apps/desktop/.desktop-build/`。双包记录见 `local-acceptance/mac-arm64/20261230/`，Windows 预检见 `local-acceptance/windows-preflight/20261230/`，升级和回退记录见 `targets/mac-arm64/lify/test/unsigned-artifacts/`。这些目录不随 Git 同步。
+本机证据位于 `apps/desktop/.desktop-build/`。双包记录见 `local-acceptance/mac-arm64/20261230/`，Windows 预检见 `local-acceptance/windows-preflight/20261230/`，历史升级和回退记录见 `targets/mac-arm64/lify/test/unsigned-artifacts/`，6.2-G 的镜像和安装记录见 `local-acceptance/offline/`。这些目录不随 Git 同步。
 
 ## 接下来
 
