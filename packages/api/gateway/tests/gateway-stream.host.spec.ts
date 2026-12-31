@@ -418,17 +418,20 @@ describe('Typert Remote streams', () => {
 
   it('validates the WebSocket heartbeat timer range, the stream inbox and outbox bounds, and the compression mode', () => {
     expect(TypertGatewayService.Config({})).toEqual({
+      allowedEndpoints: 'all',
       websocketHeartbeatIntervalMs: 2_000,
       streamInboxBytes: 262_144,
       streamOutboxBytes: 1_048_576,
       websocketCompression: 'deflate',
     })
     expect(TypertGatewayService.Config({
+      allowedEndpoints: ['feed/hold'],
       websocketHeartbeatIntervalMs: MAX_TIMER_DELAY_MS,
       streamInboxBytes: 1,
       streamOutboxBytes: 1,
       websocketCompression: 'none',
     })).toEqual({
+      allowedEndpoints: ['feed/hold'],
       websocketHeartbeatIntervalMs: MAX_TIMER_DELAY_MS,
       streamInboxBytes: 1,
       streamOutboxBytes: 1,
@@ -466,6 +469,17 @@ describe('Typert Remote streams', () => {
     expect(unnegotiated.extensions).toBe('')
     unnegotiated.close()
     await once(unnegotiated, 'close')
+  })
+
+  it('checks stream permissions before dispatch for owner peers', async () => {
+    const { ctx } = await setup(false, { allowedEndpoints: ['feed/sync'] })
+    const peer = ownerPeer(ctx)
+    await expect(ctx.typertGateway.stream({
+      peer, namespace: 'feed', method: 'echo', args: { prefix: 'blocked' },
+    })).rejects.toMatchObject({ code: 'remote-access/denied' })
+    await expect(collect(await ctx.typertGateway.stream({
+      peer, namespace: 'feed', method: 'sync', args: { label: 'local' },
+    }))).resolves.toEqual(['local:one', 'local:two'])
   })
 
   it('opens decoded carrier payloads through the in-process wire adapter', async () => {

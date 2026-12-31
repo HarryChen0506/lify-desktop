@@ -1,14 +1,14 @@
 /** Enterprise-only settings in an authenticated Lify window. */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, Menu, Modal, Toast, IconSettingsOutlineRegular, IconUserOutlineRegular, IconPaperPlaneOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, Menu, Modal, Switch, Toast, IconSettingsOutlineRegular, IconUserOutlineRegular, IconPaperPlaneOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { LogoutIcon } from './LogoutIcon.tsx'
 import menu from './AccountMenu.module.css'
 import dialog from './SignInDialog.module.css'
 import css from './Employee.module.css'
 
-type Failure = 'denied' | 'unavailable' | 'unconfirmed'
-type Summary = { name: string; department?: string; manager: boolean }
+type Failure = 'stillOffline' | 'preferenceError' | 'denied' | 'unavailable' | 'unconfirmed'
+type Summary = { name: string; department?: string; manager: boolean; until?: number; interruptedAt?: number }
 type Device = { id: string; name: string; lastActiveAt: string; current: boolean }
 type Details = Summary & {
   employeeNo: string | null
@@ -18,13 +18,20 @@ type Details = Summary & {
   limit: number
   devices: Device[]
 }
-type Action = 'summary' | 'details' | 'admin' | 'feedback' | 'profile' | 'signout' | 'others' | { revoke: string }
+type Preferences = { background: boolean; notifications: boolean; startup: boolean | null }
+type Action = 'preferences' | 'clear' | 'about' | 'reconnect' | { preference: keyof Preferences; enabled: boolean }
+  | 'summary' | 'details' | 'admin' | 'feedback' | 'profile' | 'signout' | 'others' | { revoke: string }
 
 /** Sandboxed workspace bridge with no URL or credential arguments. */
-export type EmployeeBridge = (action: Action) => Promise<{ error?: Failure | undefined; details?: Details; summary?: Summary }>
+export type EmployeeBridge = (action: Action) => Promise<{
+  error?: Failure | undefined
+  details?: Details
+  summary?: Summary
+  preferences?: Preferences
+}>
 type Props = PropsLocale<'settings.account'> & InjectFace<{ bridge: EmployeeBridge }>
 
-function useEmployee(bridge: EmployeeBridge, read: 'summary' | 'details') {
+function useEmployee(bridge: EmployeeBridge, read: 'summary' | 'details' | 'preferences') {
   const [result, setResult] = useState<Awaited<ReturnType<EmployeeBridge>>>({})
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
@@ -34,15 +41,17 @@ function useEmployee(bridge: EmployeeBridge, read: 'summary' | 'details') {
     setBusy(true)
     try {
       const response = await bridge(action)
-      if (response.error || response.details || response.summary) setResult(response)
+      if (response.error === 'stillOffline') setResult(previous => ({ ...previous, error: 'stillOffline' }))
+      else if (response.error || response.details || response.summary || response.preferences) setResult(response)
       else setResult(previous => ({ ...previous, error: undefined }))
     } catch {
-      setResult({ error: typeof action === 'object' || action === 'others' ? 'unconfirmed' : 'unavailable' })
+      const error = typeof action === 'object' || action === 'others' ? 'unconfirmed' : 'unavailable'
+      setResult({ error: read === 'preferences' ? 'preferenceError' : error })
     } finally {
       pending.current = false
       setBusy(false)
     }
-  }, [bridge])
+  }, [bridge, read])
   useEffect(() => {
     const refresh = () => { void run(read) }
     refresh()
@@ -64,9 +73,16 @@ export function EmployeeMenu({ wide, openSettings, settingsShortcut, bridge, t }
   const select = useCallback((id: string) => {
     close()
     if (id === 'settings') { trigger.current?.focus(); openSettings('account') }
-    if (id === 'profile' || id === 'feedback' || id === 'signout') void run(id)
+    if (id === 'about' || id === 'profile' || id === 'feedback' || id === 'signout') void run(id)
   }, [close, openSettings, run])
+  const until = summary?.until
+  const offline = until !== undefined
   return <div className={menu.root} data-inset={wide}>
+    {offline && <div className={css.offline} role="status">
+      <span title={t('until') + ' ' + new Date(until).toLocaleString()}>{t('offline')}</span>
+      {summary?.interruptedAt !== undefined && <small>{t('interrupted')}</small>}
+      <button type="button" disabled={busy} onClick={() => { void run('reconnect') }}>{t('reconnect')}</button>
+    </div>}
     {error && <Toast text={t(error)} onDone={dismiss} />}
     <Menu open={open} side="top" portal autoFocus className={menu.anchor} onClose={close} onSelect={select}
       anchor={<button ref={trigger} type="button" className={menu.trigger} data-collapsed={!wide} data-signed-out="false"
@@ -77,8 +93,10 @@ export function EmployeeMenu({ wide, openSettings, settingsShortcut, bridge, t }
       </button>}
       items={[
         { id: 'settings', label: t('settings'), icon: <IconSettingsOutlineRegular size={14} />, ...(settingsShortcut && { shortcut: settingsShortcut }) },
-        { id: 'profile', label: t('profileLink'), icon: <IconUserOutlineRegular size={14} />, disabled: busy },
-        { id: 'feedback', label: t('contactUs'), icon: <IconPaperPlaneOutlineRegular size={14} />, disabled: busy },
+        ...offline ? [{ id: 'about', label: t('offlineAbout'), disabled: busy }] : [
+          { id: 'profile', label: t('profileLink'), icon: <IconUserOutlineRegular size={14} />, disabled: busy },
+          { id: 'feedback', label: t('contactUs'), icon: <IconPaperPlaneOutlineRegular size={14} />, disabled: busy },
+        ],
         { id: 'signout', label: t('signOut'), icon: <LogoutIcon />, disabled: busy },
       ]} />
   </div>
@@ -94,11 +112,41 @@ function RevokeButton({ busy, device, select, label }: {
   return <Button variant="outline" disabled={busy} onClick={choose}>{label}</Button>
 }
 
+function DeviceSettings({ bridge, t, offline }: Props & { offline: boolean }) {
+  const { preferences, busy, run, error } = useEmployee(bridge, 'preferences')
+  const background = useCallback((enabled: boolean) => { void run({ preference: 'background', enabled }) }, [run])
+  const notifications = useCallback((enabled: boolean) => { void run({ preference: 'notifications', enabled }) }, [run])
+  const startup = useCallback((enabled: boolean) => { void run({ preference: 'startup', enabled }) }, [run])
+  const clear = useCallback(() => { void run('clear') }, [run])
+  const retry = useCallback(() => { void run('preferences') }, [run])
+  return <>
+    <strong>{t('backgroundTitle')}</strong>
+    {error && <div className={css.row} role="alert">{t(error)}
+      <Button variant="outline" onClick={retry} disabled={busy}>{t('refreshDevices')}</Button>
+    </div>}
+    {preferences && <div className={css.card}>
+      <div className={css.row}><span>{t('backgroundTasks')}</span>
+        <Switch checked={preferences.background} disabled={busy} onChange={background} label={t('backgroundTasks')} /></div>
+      <div className={css.row}><span>{t('taskNotifications')}</span>
+        <Switch checked={preferences.notifications} disabled={busy} onChange={notifications} label={t('taskNotifications')} /></div>
+      {preferences.startup !== null && <div className={css.row}><span>{t('openAtLogin')}</span>
+        <Switch checked={preferences.startup} disabled={busy} onChange={startup} label={t('openAtLogin')} /></div>}
+    </div>}
+    {!offline && <>
+      <strong>{t('deviceData')}</strong>
+      <div className={css.card}>
+        <div className={css.row}><small className={css.removal}>{t('clearDescription')}</small>
+          <Button variant="outline" disabled={busy} onClick={clear}>{t('clearDevice')}</Button></div>
+      </div>
+    </>}
+  </>
+}
+
 /** @param props - Localized labels and online employee operations.
  * @returns Profile and active device inventory.
  */
 export function EmployeeSection({ bridge, t }: Props & PropsRuntime<'settings.section'>) {
-  const { details, error, run, busy } = useEmployee(bridge, 'details')
+  const { details, summary, error, run, busy } = useEmployee(bridge, 'details')
   const [pending, setPending] = useState<Device | 'others'>()
   const close = useCallback(() => { setPending(undefined) }, [])
   const confirm = useCallback(() => {
@@ -111,7 +159,8 @@ export function EmployeeSection({ bridge, t }: Props & PropsRuntime<'settings.se
   const refresh = useCallback(() => { void run('details') }, [run])
   return <section className={css.section} aria-busy={busy}>
     {error && <div role="alert">{t(error)}</div>}
-    {!details && (busy ? t('loading') : <Button variant="outline" onClick={refresh}>{t('refreshDevices')}</Button>)}
+    {summary?.until !== undefined && <div role="status">{t('offline')} · {t('until')} {new Date(summary.until).toLocaleString()}</div>}
+    {!summary && !details && (busy ? t('loading') : <Button variant="outline" onClick={refresh}>{t('refreshDevices')}</Button>)}
     {details && <>
       <div className={css.row}><strong>{details.name}</strong><div className={css.actions}>
         <Button variant="outline" disabled={busy} onClick={profile}>{t('profileLink')}</Button>
@@ -139,6 +188,7 @@ export function EmployeeSection({ bridge, t }: Props & PropsRuntime<'settings.se
         <Button variant="outline" disabled={busy} onClick={others}>{t('revokeOthers')}</Button>
       </div>}
     </>}
+    <DeviceSettings bridge={bridge} t={t} offline={'dshOffline' in globalThis} />
     {pending && <Modal open headless title={t('signOut')} onClose={close} className={dialog.dialog as string}>
       <div className={dialog.content}>
         <h2 className={dialog.title}>{pending === 'others' ? t('revokeOthers') : t('revokeDevice') + ' · ' + pending.name}</h2>

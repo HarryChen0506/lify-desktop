@@ -103,27 +103,33 @@ it.skipIf(!run)('checks local desktop identity, device ownership and revocation'
     return window
   }
   async function switchAccount() {
-    await page.getByRole('button', { name: 'Switch account' }).click()
+    const current = await onlineWindow()
+    await current.getByRole('button', { name: 'Account menu' }).press('Enter')
+    await current.getByRole('menuitem', { name: 'Sign out' }).press('Enter')
     await page.getByRole('button', { name: 'Sign in with work account' }).waitFor({ timeout: 20_000 })
     expect(app.windows()).toHaveLength(1)
     await authorize()
   }
   async function offlineDraft() {
-    await page.getByText('Offline mode').waitFor()
     await expect.poll(() => app.windows().length).toBe(2)
     const reader = app.windows().find(w => w !== page)!
-    const draft = reader.getByRole('textbox', { name: 'Local draft' })
+    await reader.getByText(/Offline ·/).first().waitFor()
+    const draft = reader.locator('[contenteditable=true]:visible').first()
     await draft.waitFor()
     return draft
   }
   async function disconnect() {
+    const current = await onlineWindow()
     await app.evaluate(() => { process.env.LOCAL_DISCONNECT = '1' })
     await page.evaluate(() => window.dispatchEvent(new Event('offline')))
+    await expect.poll(() => current.isClosed()).toBe(true)
     return offlineDraft()
   }
   async function reconnect() {
     await app.evaluate(() => { delete process.env.LOCAL_DISCONNECT })
-    await page.getByRole('button', { name: 'Reconnect' }).click()
+    const reader = await onlineWindow()
+    await reader.getByRole('button', { name: 'Reconnect' }).click()
+    await expect.poll(() => reader.isClosed()).toBe(true)
     return onlineWindow()
   }
   async function cancelled() {
@@ -218,7 +224,7 @@ it.skipIf(!run)('checks local desktop identity, device ownership and revocation'
   await second.getByText(/3 \/ 3/).waitFor()
   await second.keyboard.press('Escape')
   const secondDraft = await disconnect()
-  expect(await secondDraft.inputValue()).toBe('')
+  expect(await secondDraft.textContent()).toBe('')
   await secondDraft.fill('Local sample B')
   await reconnect()
   await switchAccount()
@@ -229,12 +235,12 @@ it.skipIf(!run)('checks local desktop identity, device ownership and revocation'
   expect(await again.evaluate(() => localStorage.getItem('local-auth'))).toBe('first')
   const current = await devices(a)
   expect(current).toHaveLength(1)
-  expect(await (await disconnect()).inputValue()).toBe('Local sample A')
+  expect(await (await disconnect()).textContent()).toBe('Local sample A')
   console.log('G8')
   await app.close()
   app = await launch(true)
   page = await account()
-  expect(await (await offlineDraft()).inputValue()).toBe('Local sample A')
+  expect(await (await offlineDraft()).textContent()).toBe('Local sample A')
   await reconnect()
   await app.close()
   app = await launch()

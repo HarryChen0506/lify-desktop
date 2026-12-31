@@ -14,12 +14,11 @@ const native = await vi.hoisted(async () => {
     close = vi.fn()
     constructor(readonly options: unknown) { super(); notices.push(this) }
   }
-  const buildFromTemplate = vi.fn((_items: { checked?: boolean; enabled?: boolean; click?(): void }[]) => ({ popup: vi.fn() }))
-  return { notices, Notice, buildFromTemplate }
+  return { notices, Notice, showMessageBox: vi.fn() }
 })
 
 vi.mock('electron', () => ({
-  app: { isPackaged: false }, Notification: native.Notice, Menu: { buildFromTemplate: native.buildFromTemplate },
+  app: { isPackaged: false }, Notification: native.Notice, dialog: { showMessageBox: native.showMessageBox },
 }))
 
 function fixture() {
@@ -34,11 +33,11 @@ it('persists the installation choices and leaves startup disabled in development
   const { create } = fixture()
   const settings = create()
   expect(settings.enabled()).toBe(true)
-  settings.menu({} as Electron.BrowserWindow)
-  const [background, notifications, login] = native.buildFromTemplate.mock.calls.at(-1)![0]
-  expect(login).toMatchObject({ enabled: false, checked: false })
-  background!.click!()
-  notifications!.click!()
+  expect(settings.preferences('preferences')).toEqual({ preferences: { background: true, notifications: true, startup: null } })
+  expect(settings.preferences({ preference: 'startup', enabled: true })).toEqual({ error: 'denied' })
+  expect(settings.preferences({ preference: 'background', enabled: 'no' })).toEqual({ error: 'denied' })
+  settings.preferences({ preference: 'background', enabled: false })
+  settings.preferences({ preference: 'notifications', enabled: false })
   const restored = create()
   expect(restored.enabled()).toBe(false)
   restored.outcome(true)

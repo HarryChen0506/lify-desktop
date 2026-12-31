@@ -49,7 +49,7 @@ function mount(language = 'zh-CN', takeNotice = vi.fn<() => Promise<WelcomeNotic
   return { document, api, input, button, enterKey, submit, copy, unmount: mounted.unmount, stopAccount }
 }
 
-it.each(['zh-CN', 'en'])('shows workspace progress before making account actions available in %s', async (language) => {
+it.each(['zh-CN', 'en'])('shows only sign-in actions after the workspace closes in %s', async (language) => {
   const signedIn = { phase: 'signedIn', name: 'Demo', department: 'Team' } as const
   let update: (view: EnterpriseView) => void
   const api: EnterpriseWelcome = {
@@ -60,10 +60,13 @@ it.each(['zh-CN', 'en'])('shows workspace progress before making account actions
   }
   render(<EnterprisePage api={api} />)
   await screen.findByRole('heading', { name: language === 'zh-CN' ? '正在进入工作区…' : 'Opening workspace…' })
-  expect(screen.getByText('Demo · Team')).toBeTruthy()
-  expect(screen.queryAllByRole('button')).toHaveLength(0)
   act(() => { update(signedIn) })
-  expect(screen.getByRole('button', { name: language === 'zh-CN' ? '切换账号' : 'Switch account' })).toBeTruthy()
+  expect(screen.queryAllByRole('button')).toHaveLength(0)
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(screen.queryByText(/Demo|Team/)).toBeNull()
+  act(() => { update({ phase: 'idle' }) })
+  expect(screen.getByRole('button', { name: language === 'zh-CN' ? '登录企业账号' : 'Sign in with work account' })).toBeTruthy()
+  expect(screen.queryByText(/Demo|Team/)).toBeNull()
   act(() => { update({ phase: 'error', reason: 'workspace' }) })
   expect(screen.getByRole('button', { name: language === 'zh-CN' ? '退出登录' : 'Sign out' })).toBeTruthy()
 })

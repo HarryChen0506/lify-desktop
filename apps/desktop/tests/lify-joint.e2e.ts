@@ -145,7 +145,6 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
     await window.getByText(/New session/i).first().waitFor({ timeout: 15_000 })
     return window
   }
-  await page.getByText(/林示例/).waitFor({ timeout: 25_000 })
   const workspace = await onlineWindow()
   await workspace.getByText('Lify Local · Internal').first().waitFor()
   const stats = z.object({
@@ -247,7 +246,7 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
   const reference = page.getByRole('textbox', { name: /Request ID/ })
   const picker = page.locator('input[type=file]')
   const remove = page.getByRole('button', { name: /Remove screenshot/ })
-  const back = page.getByRole('button', { name: 'Back to account' })
+  const back = page.getByRole('button', { name: 'Close' })
   const image = { name: 'demo.png', mimeType: 'image/png',
     buffer: await page.getByRole('heading', { name: 'Feedback' }).screenshot() }
   const problem = randomUUID()
@@ -341,19 +340,19 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
   await browser.getByText(/浏览器与桌面账号不一致/).waitFor()
   await workspace.keyboard.press('Escape')
   await workspace.evaluate(() => { localStorage.setItem('joint', 'first') })
-  await page.getByRole('button', { name: 'New workspace window' }).click()
-  await expect.poll(() => app.windows().length).toBe(3)
-  const other = app.windows().find(w => w !== page && w !== workspace)!
-  await other.waitForURL('dsh-app://app/**')
+  await workspace.close()
+  await app.evaluate(({ app }) => { app.emit('activate', {}, false) })
+  const other = await onlineWindow()
   expect(await other.evaluate(() => localStorage.getItem('joint'))).toBe('first')
-  async function switchAccount() {
-    await page.getByRole('button', { name: 'Switch account' }).click()
+  async function switchAccount(current: Page) {
+    await current.getByRole('button', { name: 'Account menu' }).press('Enter')
+    await current.getByRole('menuitem', { name: 'Sign out' }).press('Enter')
     await page.getByRole('button', { name: 'Sign in with work account' }).waitFor({ timeout: 20_000 })
     expect(app.windows()).toHaveLength(1)
     await authorize()
   }
   await request('search')
-  await switchAccount()
+  await switchAccount(other)
   await browser.getByText(/陈示例/).waitFor()
   await approve.click()
   const second = await onlineWindow()
@@ -381,7 +380,7 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
     expect(await state()).toEqual(afterSearch)
   }
   await back.click()
-  await switchAccount()
+  await switchAccount(second)
   await browser.getByText('切换账号').click()
   await login('joint0', nextPassword)
   await approve.click()
@@ -389,8 +388,10 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
   expect(await again.evaluate(() => localStorage.getItem('joint'))).toBe('first')
   await request('offline')
   await page.evaluate(() => window.dispatchEvent(new Event('offline')))
-  await page.getByText('Offline mode').waitFor()
-  await page.getByRole('button', { name: /About Lify/ }).click()
+  await expect.poll(() => again.isClosed(), { timeout: 15_000 }).toBe(true)
+  const reader = await offlineWindow(page)
+  await reader.getByRole('button', { name: 'Account menu' }).press('Enter')
+  await reader.getByRole('menuitem', { name: /About Lify/ }).press('Enter')
   await back.waitFor()
   expect(await page.getByRole('button', { name: 'Feedback' }).count()).toBe(0)
   await back.click()
@@ -398,23 +399,21 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
   async function offlineWindow(account: Page) {
     await expect.poll(() => app.windows().length, { timeout: 15_000 }).toBe(2)
     const window = app.windows().find(w => w !== account)!
-    await window.getByRole('textbox', { name: 'Local draft' }).waitFor()
+    await window.getByText(/Offline ·/).first().waitFor()
     return window
   }
-  await expect.poll(() => again.isClosed(), { timeout: 15_000 }).toBe(true)
-  const reader = await offlineWindow(page)
-  await reader.getByRole('textbox', { name: 'Local draft' }).fill('Offline sample')
+  await reader.locator('[contenteditable=true]:visible').first().fill('Offline sample')
   await reader.getByRole('button', { name: /Hello/ }).first().waitFor()
   await app.close()
   app = await launch()
   const restored = await app.firstWindow()
   restored.setDefaultTimeout(15_000)
   app.context().setDefaultTimeout(15_000)
-  await restored.getByText('Offline mode').waitFor()
   const offline = await offlineWindow(restored)
-  expect(await offline.getByRole('textbox', { name: 'Local draft' }).inputValue()).toBe('Offline sample')
+  await expect.poll(() => offline.locator('[contenteditable=true]:visible').first().textContent()).toContain('Offline sample')
   await request('online')
-  await restored.getByRole('button', { name: 'Reconnect' }).click()
+  await offline.getByRole('button', { name: 'Reconnect' }).click()
+  await expect.poll(() => offline.isClosed()).toBe(true)
   const returned = await onlineWindow()
   expect(offline.isClosed()).toBe(true)
   await returned.getByText(internal).first().waitFor({ timeout: 5000 })

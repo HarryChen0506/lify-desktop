@@ -99,7 +99,7 @@ it('reuses one browser attempt and verifies two employees without exposing crede
   `)
   await vi.waitFor(() => { expect(f.history.at(-1)?.phase).toBe('signedIn') })
   await expect(fetch(callback)).rejects.toThrow()
-  await f.enterprise('switch')
+  await f.enterprise('logout')
   const next = await f.begin()
   expect(next === url).toBe(false)
   await fetch(await f.decide(next, 'manager'))
@@ -534,7 +534,7 @@ it('discards the pending identity when temporary access is declined', async () =
   expect(await f.vault.read()).toBeUndefined()
 })
 
-it('restores only local permissions until the original eight-hour deadline', async () => {
+it('restores only local permissions until the original 24-hour deadline', async () => {
   const at = clock()
   const f = await fixture()
   await f.login()
@@ -546,9 +546,10 @@ it('restores only local permissions until the original eight-hour deadline', asy
   expect(await next.enterprise('read')).toMatchObject({ phase: 'offline', until: first?.policy?.lease.data.expiresAt })
   expect((await f.vault.read())?.refresh === first?.refresh).toBe(true)
   for (const op of ['history', 'draft', 'settings'] as const) expect(next.canUse(op)).toBe(true)
-  for (const op of ['model', 'agent', 'tool', 'mcp', 'extension', 'switch'] as const) expect(next.canUse(op)).toBe(false)
-  expect(await next.enterprise('switch')).toMatchObject({ phase: 'offline' })
-  at(8 / 24)
+  for (const op of ['model', 'agent', 'tool', 'mcp', 'extension'] as const) expect(next.canUse(op)).toBe(false)
+  at(23 / 24)
+  expect(next.canUse('history')).toBe(true)
+  at(1)
   expect(next.canUse('history')).toBe(false)
   expect(await next.enterprise('read')).toEqual({ phase: 'locked', reason: 'expired' })
   f.controls.unavailable = false
@@ -673,7 +674,7 @@ it('keeps an expired grant locked after closing and setting the clock back', asy
   await f.login()
   f.controls.unavailable = true
   await f.recheck()
-  at(8 / 24)
+  at(1)
   expect(f.canUse('draft')).toBe(false)
   at(4 / 24)
   const next = await f.restart()

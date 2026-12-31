@@ -11,3 +11,32 @@ dl.card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 24
 .card .row { padding-block: 10px; }
 .card .row + .row { border-top: 0.5px solid var(--dsw-alias-settings-card-stroke); }
 .section .tag { display: inline-block; margin-inline-start: 8px; padding: 0 7px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-interactive-bg-hover); line-height: 20px; }
+.removal { flex: 1 1 220px; line-height: 18px; }
+:global(#root):has(.offline) { box-sizing: border-box; padding-block-start: 34px; }
+.offline {
+  position: fixed;
+  z-index: 10;
+  inset: 0 0 auto;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-specific-sidebar-fill);
+  border-bottom: 1px solid var(--dsw-alias-settings-card-stroke);
+  -webkit-app-region: no-drag;
+}
+.offline button {
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.offline button:disabled { opacity: 0.5; }
+.offline small { font-size: inherit; }

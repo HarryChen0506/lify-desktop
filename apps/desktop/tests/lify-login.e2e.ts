@@ -6,8 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
-import { localHistory } from '../src/lify-history.ts'
-import { conversation } from './lify-history-fixture.ts'
+import { localHistory } from './lify-history.ts'
 import { developmentRuntimeDirectory } from '../scripts/desktop-build-paths.mjs'
 import { startMockPortal } from '../scripts/lify-mock/portal.ts'
 import { writeDesktopLocaleCache } from '../src/locale-cache.ts'
@@ -85,9 +84,7 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
       await page.getByText('Secure storage unavailable').waitFor()
       expect(await page.getByText(/林示例/).count()).toBe(0)
       await page.getByRole('button', { name: 'Continue online only' }).click()
-      await page.getByText('Signed in temporarily').waitFor()
     }
-    await page.getByText(/林示例/).waitFor({ timeout: 30_000 })
     await browser.close()
     async function onlineWindow() {
       await expect.poll(() => app.windows().some(w => w.url().startsWith('dsh-app:')), { timeout: 25_000 }).toBe(true)
@@ -99,11 +96,10 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     const workspace = await onlineWindow()
     const en = language === 'en'
     const accountVisible = () => app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows().find(w => w.webContents.getURL().startsWith('file:'))?.isVisible())
-    async function showAccount(window: typeof workspace) {
+      BrowserWindow.getAllWindows().toSorted((a, b) => a.id - b.id)[0]?.isVisible())
+    async function signOut(window: typeof workspace) {
       await window.getByRole('button', { name: en ? 'Account menu' : '账号菜单' }).press('Enter')
       await window.getByRole('menuitem', { name: en ? 'Sign out' : '退出登录' }).press('Enter')
-      await expect.poll(accountVisible).toBe(true)
     }
     await expect.poll(accountVisible).toBe(false)
     await workspace.emulateMedia({ colorScheme: en ? 'dark' : 'light' })
@@ -136,7 +132,9 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
       const data = join(home, '.lify-mock', 'workspaces')
       const [employee] = readdirSync(data)
       const history = () => localHistory(join(data, employee!, 'harness-home'), new AbortController().signal)
-      await expect.poll(history).toEqual(['Hello\n\nLify Dev · lify-internal'])
+      await expect.poll(history).toMatchObject([{ messages: [
+        { user: true, text: 'Hello' }, { user: false, text: 'Lify Dev · lify-internal' },
+      ] }])
       const delay = portal.controls.streamDelay
       portal.controls.streamDelay = 30_000
       await editor.fill('Stop this request')
@@ -236,8 +234,16 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     const submission = portal.feedback[0]?.submission
     expect(Boolean(submission?.screenshot)).toBe(en)
     expect(submission?.diagnostics).toEqual(en ? JSON.parse(exported) : undefined)
-    await page.getByRole('button', { name: en ? 'Back to account' : '返回账号' }).click()
+    await page.getByRole('button', { name: en ? 'Close' : '关闭' }).click()
+    await expect.poll(accountVisible).toBe(false)
     await settings(workspace)
+    const notifications = workspace.getByRole('switch', { name: en ? 'Notify me when a task succeeds or fails' : '任务完成或失败时通知我' })
+    await notifications.waitFor()
+    await workspace.getByRole('button', { name: en ? 'Clear local data' : '清除本机数据' }).scrollIntoViewIfNeeded()
+    await notifications.click()
+    await expect.poll(() => notifications.getAttribute('aria-checked')).toBe('false')
+    await notifications.click()
+    await expect.poll(() => notifications.getAttribute('aria-checked')).toBe('true')
     await workspace.getByText('lin@example.invalid').waitFor({ timeout: 5000 })
     await workspace.getByText('技术中心 / 研发部').waitFor()
     expect(await workspace.getByText(/充值|剩余额度|余额|Top up|Account balance/i).count()).toBe(0)
@@ -262,21 +268,26 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
       expect(firstKey).toBeTruthy()
       const firstRoot = join(data, firstKey!)
       await workspace.evaluate(() => { localStorage.setItem('isolation', 'employee-a') })
-      await page.getByRole('button', { name: '新建工作区窗口' }).click()
-      await expect.poll(() => app.windows().length, { timeout: 10_000 }).toBe(3)
-      const other = app.windows().find(w => w !== page && w !== workspace)!
-      await other.waitForURL('dsh-app://app/**')
+      await settings(workspace)
+      expect(await workspace.getByText('查看草稿').count()).toBe(0)
+      await workspace.close()
+      await app.evaluate(({ app }) => { app.emit('activate', {}, true) })
+      const other = await onlineWindow()
       expect(await other.evaluate(() => localStorage.getItem('isolation'))).toBe('employee-a')
-      async function switchTo(employee: string) {
-        await page.getByRole('button', { name: '切换账号' }).click()
+      async function switchTo(current: typeof workspace, employee: string) {
+        await signOut(current)
         await page.getByRole('button', { name: '登录企业账号' }).waitFor({ timeout: 20_000 })
+        await expect.poll(accountVisible).toBe(true)
+        expect(await page.getByText(/林示例|陈示例|研发部|已登录|切换账号/).count()).toBe(0)
+        expect(await page.getByRole('button').count()).toBe(1)
+        expect(existsSync(recovery)).toBe(false)
         expect(app.windows()).toHaveLength(1)
         const next = await authorize()
         await next.locator('[value=' + employee + ']').click()
         await next.close()
         return onlineWindow()
       }
-      const second = await switchTo('manager')
+      const second = await switchTo(other, 'manager')
       const editor = second.locator('[contenteditable=true]:visible').first()
       await editor.fill('Lify search demo')
       await editor.press('Enter')
@@ -284,7 +295,9 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
       expect(portal.searches()).toBe(1)
       const secondData = readdirSync(data).find(key => key !== firstKey)!
       const history = () => localHistory(join(data, secondData, 'harness-home'), new AbortController().signal)
-      await expect.poll(history).toEqual(['Lify search demo\n\nLify Dev · lify-internal'])
+      await expect.poll(history).toMatchObject([{ messages: [
+        { user: true, text: 'Lify search demo' }, { user: false, text: 'Lify Dev · lify-internal' },
+      ] }])
       await settings(second)
       const opened = app.waitForEvent('window', { timeout: 5000 })
       await second.getByRole('button', { name: 'Lify 管理后台' }).click({ timeout: 5000 })
@@ -296,7 +309,7 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
       await portalPage.reload()
       await portalPage.getByText(/链接已失效/).waitFor()
       await portalPage.close()
-      expect(workspace.isClosed() && other.isClosed()).toBe(true)
+      expect(other.isClosed()).toBe(true)
       expect(await second.evaluate(() => localStorage.getItem('isolation'))).toBeNull()
       await second.evaluate(() => { localStorage.setItem('isolation', 'employee-b') })
       expect(readdirSync(data)).toHaveLength(2)
@@ -310,8 +323,7 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
         return details
       })
       await addSchedule(second)
-      await showAccount(second)
-      await page.getByRole('button', { name: '切换账号' }).click()
+      await signOut(second)
       await expect.poll(async () => (await notices.jsonValue()).length, { timeout: 8000 }).toBe(1)
       const [message] = await notices.jsonValue()
       expect(message).toContain('设备巡检')
@@ -321,30 +333,72 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ type: 'client-request', rpcId, method: 'schedule/catalog', payload: { args: {} } }),
       })).ok, randomUUID())).toBe(true)
-      const again = await switchTo('engineer')
+      const again = await switchTo(second, 'engineer')
       await expect.poll(accountVisible).toBe(false)
       expect(await notices.jsonValue()).toHaveLength(2)
       expect(await again.evaluate(() => localStorage.getItem('isolation'))).toBe('employee-a')
-      expect(await page.getByRole('checkbox').isChecked()).toBe(false)
+      expect(await page.getByRole('checkbox').count()).toBe(0)
       expect(existsSync(firstRoot)).toBe(true)
       firstOwner = firstKey
+      const input = again.locator('[contenteditable=true]:visible').first()
+      await input.fill('Mock employee A')
+      await input.press('Enter')
+      await again.getByText('Lify Dev · lify-internal').first().waitFor()
+      await input.fill('未发送的输入')
+      const usage = portal.usage.length
       portal.controls.unavailable = true
       await page.evaluate(() => { window.dispatchEvent(new Event('offline')) })
-      await page.getByText('离线模式').waitFor()
-      expect(again.isClosed()).toBe(true)
-      await expect.poll(() => app.windows().length, { timeout: 10_000 }).toBe(2)
-      const reader = app.windows().find(w => w !== page)!
-      await reader.getByRole('textbox', { name: '本地草稿' }).fill('离线草稿')
-      await reader.getByText('没有匹配的本地会话').waitFor({ timeout: 5000 })
+      await expect.poll(() => again.isClosed()).toBe(true)
+      const reader = await onlineWindow()
+      await reader.getByText(/离线模式/).first().waitFor()
+      expect(await accountVisible()).toBe(false)
+      const draft = reader.locator('[contenteditable=true]:visible').first()
+      expect(await reader.getByText('Lify search demo').count()).toBe(0)
+      await reader.getByRole('button', { name: '搜索会话', exact: true }).click()
+      const search = reader.getByPlaceholder('搜索会话')
+      await search.fill('lify-internal')
+      const matches = reader.getByRole('tree', { name: '搜索结果' })
+      await matches.getByRole('treeitem').first().waitFor({ timeout: 8000 })
+      await search.press('Escape')
+      await reader.getByText('Mock employee A').first().click()
+      await reader.getByText('Lify Dev · lify-internal').first().waitFor()
+      await expect.poll(() => draft.textContent()).toContain('未发送的输入')
+      await draft.fill('离线草稿')
+      await draft.press('Enter')
+      await reader.getByText(/联网后请重新发送/).first().waitFor()
+      expect(await draft.textContent()).toContain('离线草稿')
+      expect(portal.usage.length).toBe(usage)
+      await reader.getByRole('button', { name: '重新连接' }).click()
+      await reader.getByText(/仍处于离线状态/).first().waitFor()
+      const denied = await reader.evaluate(async (rpcId) => {
+        const method = 'session/prompt'
+        const response = await fetch('/api/' + method, {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ type: 'client-request', rpcId, method, payload: { args: {} } }),
+        })
+        return response.status
+      }, randomUUID())
+      expect(denied).toBe(403)
+      await reader.getByText('新会话', { exact: true }).first().click()
+      await expect.poll(() => draft.textContent()).toBe('')
+      await draft.fill('新会话草稿')
+      await reader.getByText('Mock employee A').first().click()
+      await expect.poll(() => draft.textContent()).toContain('离线草稿')
     }
     if (language === 'en') {
       await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find(w => w.webContents.getURL().startsWith('file:'))?.close() })
       expect(page.isClosed()).toBe(false)
+      await workspace.evaluate(() => { localStorage.setItem('restore', 'same employee') })
       await workspace.close()
       expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every(w => !w.isVisible()))).toBe(true)
-      await app.evaluate(({ app }) => { app.emit('activate', {}, false) })
-      await page.getByRole('button', { name: 'New workspace window' }).click()
+      await app.evaluate(({ app }) => {
+        app.emit('activate', {}, false)
+        app.emit('activate', {}, false)
+      })
       const reopened = await onlineWindow()
+      expect(await reopened.evaluate(() => localStorage.getItem('restore'))).toBe('same employee')
+      expect(await accountVisible()).toBe(false)
+      expect(app.windows()).toHaveLength(2)
       await addSchedule(reopened)
       const prompt = await app.evaluateHandle(({ dialog }) => {
         const state = { shown: false, aborted: false }
@@ -358,7 +412,7 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
         }
         return state
       })
-      await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+      await signOut(reopened)
       await expect.poll(async () => (await prompt.jsonValue()).shown).toBe(true)
       await app.evaluate(({ powerMonitor }) => { powerMonitor.emit('suspend') })
       await expect.poll(async () => (await prompt.jsonValue()).aborted).toBe(true)
@@ -382,39 +436,46 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
       await onlineWindow()
       expect(await accountVisible()).toBe(false)
       await app.close()
-      await conversation(join(home, '.lify-mock', 'workspaces', firstOwner, 'harness-home'))
     }
     portal.controls.unavailable = true
     app = await launch()
     const restored = await app.firstWindow({ timeout: 15_000 })
     restored.setDefaultTimeout(5000)
     if (language === 'zh-CN') {
-      await restored.getByText('离线模式').waitFor()
-      await restored.getByText(/林示例/).waitFor()
-      await expect.poll(() => app.windows().length, { timeout: 10_000 }).toBe(2)
-      const offline = app.windows().find(w => w !== restored)!
-      const draft = offline.getByRole('textbox', { name: '本地草稿' })
-      expect(await draft.inputValue()).toBe('离线草稿')
+      const firstOffline = await onlineWindow()
+      await firstOffline.getByText(/离线模式/).first().waitFor()
+      await firstOffline.close()
+      await app.evaluate(({ app }) => { app.emit('activate', {}, false) })
+      const offline = await onlineWindow()
+      expect(await accountVisible()).toBe(false)
+      await offline.getByText('Mock employee A').first().click()
+      const draft = offline.locator('[contenteditable=true]:visible').first()
+      await expect.poll(() => draft.textContent()).toContain('离线草稿')
       await draft.fill('本地草稿示例')
-      await offline.getByRole('button', { name: 'Mock employee A' }).waitFor({ timeout: 5_000 })
-      await offline.getByRole('searchbox').fill('missing')
-      await offline.getByText('没有匹配的本地会话').waitFor({ timeout: 5_000 })
-      await offline.getByRole('searchbox').fill('employee')
-      await offline.getByRole('button', { name: 'Mock employee A' }).waitFor({ timeout: 5_000 })
       portal.controls.unavailable = false
-      await restored.getByRole('button', { name: '重新连接' }).click()
-      await restored.getByText(/研发部/).waitFor()
+      await restored.evaluate(() => { window.dispatchEvent(new Event('online')) })
+      await expect.poll(() => offline.isClosed()).toBe(true)
       const returned = await onlineWindow()
-      expect(offline.isClosed()).toBe(true)
       await expect.poll(accountVisible).toBe(false)
-      await showAccount(returned)
-      await restored.getByRole('button', { name: '本地会话与草稿' }).click()
-      await expect.poll(() => app.windows().length, { timeout: 10_000 }).toBe(3)
-      const local = app.windows().find(w => w !== restored && w !== returned)!
-      expect(await local.getByRole('textbox', { name: '本地草稿' }).inputValue()).toBe('本地草稿示例')
-      expect(await restored.getByRole('checkbox').isChecked()).toBe(false)
-      await restored.getByRole('checkbox').check()
-      await restored.getByRole('button', { name: '清除并退出' }).click()
+      await returned.getByText('Mock employee A').first().click()
+      await expect.poll(() => returned.locator('[contenteditable=true]:visible').first().textContent()).toContain('本地草稿示例')
+      await returned.getByText('新会话', { exact: true }).first().click()
+      await expect.poll(() => returned.locator('[contenteditable=true]:visible').first().textContent()).toContain('新会话草稿')
+      await settings(returned)
+      const confirmations = await app.evaluateHandle(({ dialog }) => {
+        const prompts: string[] = []
+        dialog.showMessageBox = async (_parent: Electron.BaseWindow | Electron.MessageBoxOptions, options?: Electron.MessageBoxOptions) => {
+          prompts.push(options?.message ?? '')
+          return { response: prompts.length === 1 ? 0 : 1, checkboxChecked: false }
+        }
+        return prompts
+      })
+      const remove = returned.getByRole('button', { name: '清除本机数据' })
+      await remove.click()
+      await expect.poll(() => confirmations.jsonValue()).toEqual(['清除此账号在本机的数据并退出登录？'])
+      expect(existsSync(recovery)).toBe(true)
+      expect(returned.isClosed()).toBe(false)
+      await remove.click()
       await restored.getByRole('button', { name: '登录企业账号' }).waitFor({ timeout: 20_000 })
       const remaining = readdirSync(join(home, '.lify-mock', 'workspaces'))
       expect(remaining).toHaveLength(1)

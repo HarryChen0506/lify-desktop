@@ -77,10 +77,10 @@ it.skipIf(!run)('checks local feedback delivery, attachment access and managemen
   app.context().setDefaultTimeout(15_000)
   const page = await app.firstWindow()
   expect(await app.evaluate(({ app }) => app.getPath('userData'))).toBe(directory)
-  await page.getByText(/林示例/).waitFor({ timeout: 25_000 })
   await expect.poll(() => app.windows().some(window => window.url().startsWith('dsh-app:')), { timeout: 25_000 }).toBe(true)
   const workspace = app.windows().find(window => window.url().startsWith('dsh-app:'))!
   await workspace.getByText(/New session/i).first().waitFor()
+  await workspace.getByText(/林示例/).first().waitFor()
   const control = await app.evaluateHandle((_, endpoint) => {
     const send = globalThis.fetch
     const stats: { status: number; requestId?: string }[] = []
@@ -126,7 +126,7 @@ it.skipIf(!run)('checks local feedback delivery, attachment access and managemen
   const submit = page.getByRole('button', { name: 'Submit feedback' })
   const picker = page.locator('input[type=file]')
   const remove = page.getByRole('button', { name: /Remove screenshot/ })
-  const back = page.getByRole('button', { name: 'Back to account' })
+  const back = page.getByRole('button', { name: 'Close' })
   const image = join(baseline.images, 'image.png')
   const marker = randomUUID()
   async function feedback() {

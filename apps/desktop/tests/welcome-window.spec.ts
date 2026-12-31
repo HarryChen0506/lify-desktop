@@ -223,5 +223,8 @@ it('only exposes enterprise actions to the owning welcome frame', async () => {
   const invoke = electron.handlers.get(WELCOME_IPC.enterprise)!
   expect(() => invoke({}, 'start')).toThrow('unowned frame')
   expect(() => invoke(own, 'skip')).toThrow('invalid login action')
+  for (const action of ['open', 'clear', 'preferences', 'switch', 'local']) {
+    expect(() => invoke(own, action)).toThrow('invalid login action')
+  }
   expect(await invoke(own, 'read')).toEqual({ phase: 'idle' })
 })

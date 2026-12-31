@@ -72,6 +72,8 @@ declare module '@deepseek-ai/cordis' {
 
 /** Session Controller deployment policy. */
 export interface Config {
+  /** Disable Agent promotion when opening a stored conversation. */
+  readonly passiveHistory?: boolean
   /** Moved to the `workspace-files` plugin; a value here fails configuration loading. */
   readonly nativeOpen?: never
   /** Positive integral milliseconds of list work before yielding between complete rows. */
@@ -104,11 +106,13 @@ export class SessionController extends TypertRemoteService {
   ]
 
   static Config: z<Config, ResolvedConfig> = z.object({
+    passiveHistory: z.boolean().default(false),
     nativeOpen: z.never().description('Moved to the workspace-files plugin configuration.'),
     listWorkSliceMs: z.natural().min(1).default(16),
     searchExpandedLimit: z.natural().min(1).max(1_000).default(100),
   })
 
+  private readonly passiveHistory: boolean
   private historyController!: HistoryController
   private stateController!: StateController
   private webController!: WebController
@@ -128,6 +132,7 @@ export class SessionController extends TypertRemoteService {
   constructor(ctx: Context, config: Config) {
     super(ctx, 'sessionController', { namespace: 'session' })
     const resolved = SessionController.Config(config)
+    this.passiveHistory = resolved.passiveHistory === true
     this.listWorkSliceMs = resolved.listWorkSliceMs
     this.searchExpandedLimit = resolved.searchExpandedLimit
   }
@@ -455,7 +460,7 @@ export class SessionController extends TypertRemoteService {
    */
   @Remote({ mode: 'stream' })
   follow(request: SessionFollowRequest, signal: AbortSignal): AsyncIterable<SessionFollowFrame> {
-    return this.webController.follow(request, signal)
+    return this.webController.follow(this.passiveHistory ? { ...request, activate: false } : request, signal)
   }
 
   /**

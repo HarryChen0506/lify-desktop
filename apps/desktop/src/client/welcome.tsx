@@ -5,12 +5,11 @@ import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { Welcome } from './WelcomePage.tsx'
 import { EnterprisePage } from './EnterpriseWelcome.tsx'
-import { LocalPage } from './LocalWorkspace.tsx'
-import type { EnterpriseWelcome, LocalWorkspace, WelcomeApi } from '../welcome-api.ts'
+import type { EnterpriseWelcome, WelcomeApi } from '../welcome-api.ts'
 
 declare global {
   interface Window {
-    dshWelcome: WelcomeApi | EnterpriseWelcome | LocalWorkspace
+    dshWelcome: WelcomeApi | EnterpriseWelcome
   }
 }
 
@@ -19,6 +18,6 @@ if (container === null) throw new Error('desktop welcome: missing React root')
 const root = createRoot(container)
 const api = window.dshWelcome
 flushSync(() => {
-  root.render('history' in api ? <LocalPage api={api} /> : 'enterprise' in api ? <EnterprisePage api={api} /> : <Welcome api={api} />)
+  root.render('enterprise' in api ? <EnterprisePage api={api} /> : <Welcome api={api} />)
 })
 window.addEventListener('pagehide', () => { root.unmount() }, { once: true })

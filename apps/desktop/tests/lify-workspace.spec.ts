@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { resolveLifyProfile } from '../src/lify-profile.ts'
 import { lifyWorkspace } from '../src/lify-workspace.ts'
-import { localHistory } from '../src/lify-history.ts'
+import { localHistory } from './lify-history.ts'
 
 function installation() {
   const home = mkdtempSync(join(tmpdir(), 'lify-owners-'))
@@ -46,7 +46,7 @@ it('separates real history, memory, credentials, preferences, extensions and pro
   for (const name of files) expect(existsSync(join(b.home, name))).toBe(false)
   const again = lifyWorkspace(profile, 'employee-a')
   expect(again.partition).toBe(a.partition)
-  expect(await history(again.home)).toEqual(['Mock employee A'])
+  expect(await history(again.home)).toEqual([{ createdAt: 1, messages: [{ user: true, text: 'Mock employee A' }] }])
   for (const name of files) expect(readFileSync(join(again.home, name), 'utf8')).toBe(name)
   const project = join(again.documents, 'employee.txt')
   writeFileSync(project, 'keep')

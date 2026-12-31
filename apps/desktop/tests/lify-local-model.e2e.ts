@@ -109,7 +109,8 @@ it.skipIf(!run)('streams through the retained gateway and checks search and diag
   async function login(index: number, change: boolean) {
     if (change) {
       await stop().waitFor({ state: 'hidden' })
-      await page.getByRole('button', { name: 'Switch account' }).click()
+      await workspace.getByRole('button', { name: 'Account menu' }).press('Enter')
+      await workspace.getByRole('menuitem', { name: 'Sign out' }).press('Enter')
       await page.getByRole('button', { name: 'Sign in with work account' }).waitFor()
     }
     await chrome.clearCookies()
@@ -137,11 +138,13 @@ it.skipIf(!run)('streams through the retained gateway and checks search and diag
     return online()
   }
   const idle = page.getByRole('button', { name: 'Sign in with work account' })
-  await idle.or(page.getByRole('button', { name: 'Switch account' })).waitFor({ timeout: 25_000 })
+  await expect.poll(async () => await idle.isVisible() || app.windows().some(w => w.url().startsWith('dsh-app:')),
+    { timeout: 25_000 }).toBe(true)
   let workspace = await idle.isVisible() ? await login(0, false) : await online()
   const stop = () => workspace.getByRole('button', { name: 'Stop generating' })
-  if (await page.getByText(/陈示例/).count()) workspace = await login(0, true)
-  await page.getByText(/林示例/).waitFor()
+  await workspace.getByRole('button', { name: 'Account menu' }).filter({ hasText: /陈示例|林示例/ }).waitFor()
+  if (await workspace.getByText(/陈示例/).count()) workspace = await login(0, true)
+  await workspace.getByText(/林示例/).first().waitFor()
   async function send(text: string) {
     await stop().waitFor({ state: 'hidden' })
     const editor = workspace.locator('[contenteditable=true]:visible').first()
@@ -241,6 +244,8 @@ it.skipIf(!run)('streams through the retained gateway and checks search and diag
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: options.output })
     }, { output, failed: search === 'failed' })
     try {
+      await workspace.getByRole('button', { name: 'Account menu' }).press('Enter')
+      await workspace.getByRole('menuitem', { name: 'Feedback' }).press('Enter')
       await page.getByRole('button', { name: /About Lify/ }).click()
       await page.getByRole('button', { name: /Check connection|Check again/ }).click()
       await page.getByRole('button', { name: 'Export diagnostics' }).click()
@@ -252,7 +257,7 @@ it.skipIf(!run)('streams through the retained gateway and checks search and diag
         portal: 'ok', authorization: 'ok', gateway: 'ok', models: 'ok', search, directory: 'ok', storage: 'ok', loopback: 'ok',
       })
       expect(state()).toEqual({ ...previous, probes: previous.probes + Number(search === 'ok') })
-      await page.getByRole('button', { name: 'Back to account' }).click()
+      await page.getByRole('button', { name: 'Close' }).click()
     } finally {
       rmSync(output, { force: true })
       await app.evaluate(() => { delete process.env.LOCAL_SEARCH_DOWN })

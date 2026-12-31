@@ -1,11 +1,13 @@
 /** Installation preferences and content-free desktop notices for one employee at a time. */
-import { app, dialog, Menu, Notification, type BrowserWindow } from 'electron'
+import { app, dialog, Notification, type BrowserWindow } from 'electron'
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { DesktopQuitInspection } from './host-process.ts'
 
 const preferences = z.object({ background: z.boolean(), notifications: z.boolean() })
+
+const change = z.strictObject({ preference: z.enum(['background', 'notifications', 'startup']), enabled: z.boolean() })
 
 /** Create the native controls for an installation.
  * @param directory - Environment-specific Electron data.
@@ -34,37 +36,41 @@ export function lifyBackground(directory: string, title: string, language: () =>
     notification?.close()
     notification = undefined
   }
-  function toggle(key: keyof typeof settings) {
-    const next = { ...settings, [key]: !settings[key] }
-    try {
-      writeFileSync(path + '.tmp', JSON.stringify(next), { mode: 0o600 })
-      renameSync(path + '.tmp', path)
-      settings = next
-      if (!settings.notifications) clear()
-    } catch { failed() }
-  }
+  const login = app.isPackaged && (process.platform === 'darwin' || process.platform === 'win32')
   return {
     clear,
     enabled: () => settings.background,
-    menu(window: BrowserWindow) {
-      const login = app.isPackaged && (process.platform === 'darwin' || process.platform === 'win32')
+    preferences(input: unknown) {
       try {
-        Menu.buildFromTemplate([
-          { type: 'checkbox', label: text('关窗后继续运行定时任务', 'Keep running schedules after closing windows'),
-            checked: settings.background, click: () => { toggle('background') } },
-          { type: 'checkbox', label: text('通知任务成功或失败', 'Notify on task completion or failure'),
-            checked: settings.notifications, click: () => { toggle('notifications') } },
-          { type: 'checkbox', label: text('开机启动', 'Open at login'), enabled: login,
-            checked: login && app.getLoginItemSettings().openAtLogin,
-            click: (item) => {
-              if (!login) return
-              try { app.setLoginItemSettings({ openAtLogin: item.checked }) }
-              catch { failed() }
-            } },
-          { type: 'separator' },
-          { label: text('退出应用', 'Quit app'), click: () => { app.quit() } },
-        ]).popup({ window })
-      } catch { failed() }
+        if (input !== 'preferences') {
+          const parsed = change.safeParse(input)
+          if (!parsed.success) return { error: 'denied' }
+          const { preference, enabled } = parsed.data
+          if (preference === 'startup') {
+            if (!login) return { error: 'denied' }
+            app.setLoginItemSettings({ openAtLogin: enabled })
+          } else {
+            const next = { ...settings, [preference]: enabled }
+            writeFileSync(path + '.tmp', JSON.stringify(next), { mode: 0o600 })
+            renameSync(path + '.tmp', path)
+            settings = next
+            if (!settings.notifications) clear()
+          }
+        }
+        return { preferences: { ...settings, startup: login ? app.getLoginItemSettings().openAtLogin : null } }
+      } catch {
+        return { error: 'preferenceError' }
+      }
+    },
+    async confirmRemoval(parent: BrowserWindow, signal: AbortSignal) {
+      const result = await dialog.showMessageBox(parent, {
+        signal, type: 'warning', title, defaultId: 0, cancelId: 0,
+        buttons: [text('取消', 'Cancel'), text('清除并退出', 'Clear and sign out')],
+        message: text('清除此账号在本机的数据并退出登录？', 'Clear this account’s data on this device and sign out?'),
+        detail: text('将永久删除此账号的本地会话、草稿、设置和缓存。项目文件和其他账号的数据会保留。',
+          'Local conversations, drafts, settings and caches for this account will be permanently deleted. Project files and other accounts will be kept.'),
+      })
+      return result.response === 1
     },
     outcome(success: boolean) {
       if (!settings.notifications || !Notification.isSupported()) return

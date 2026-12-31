@@ -10,7 +10,6 @@ export const WELCOME_IPC = {
   workspace: 'lify:workspace',
   employee: 'lify:employee',
   bootFailure: 'lify:boot-failure',
-  local: 'lify:local',
   enterprise: 'lify-welcome:enterprise',
   support: 'lify-welcome:support',
   enterpriseState: 'lify-welcome:state',
@@ -99,14 +98,8 @@ export interface EnterpriseWelcome extends DesktopLocale {
   /** @param input - Explicit check, save or upload request. @returns Sanitized outcome. */
   support(input: SupportCommand): Promise<SupportResult>
   /** @param action - User intent or initial state request. @returns Current presentation state. */
-  enterprise(action: 'preferences' | 'read' | 'start' | 'reopen' | 'cancel' | 'switch' | 'logout' | 'temporary' | 'reconnect' | 'open' | 'clear' | 'local'): Promise<EnterpriseView>
+  enterprise(action: 'dismiss' | 'read' | 'start' | 'reopen' | 'cancel' | 'logout' | 'temporary' | 'reconnect'): Promise<EnterpriseView>
   /** @param receive - Display state subscriber. @returns Unsubscribe function. */
   subscribe(receive: (view: EnterpriseView) => void): () => void
   mock: boolean
-}
-
-/** Local read-only conversations and account-partitioned editing. */
-export interface LocalWorkspace extends DesktopLocale {
-  /** @returns Text visible to the current offline account. */
-  history(): Promise<string[]>
 }

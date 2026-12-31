@@ -482,7 +482,8 @@ async function main(): Promise<void> {
     const observe = (file: string, prefix: string) => {
       const reload = () => {
         for (const window of BrowserWindow.getAllWindows()) {
-          if (!window.isDestroyed() && window.webContents.getURL().startsWith(prefix)) {
+          // Reloading during the initial loadFile or loadURL aborts window creation.
+          if (!window.isDestroyed() && !window.webContents.isLoadingMainFrame() && window.webContents.getURL().startsWith(prefix)) {
             console.log(`Lify: reloading ${prefix}`)
             window.webContents.reloadIgnoringCache()
           }
@@ -556,9 +557,9 @@ async function main(): Promise<void> {
         if (online !== mode || (online && workspaces.policyVersion() !== account.modelPolicy()?.version)) {
           failedToOpen = false
           entering = view.phase === 'signedIn' && !hidden ? view : undefined
-          if (!online && !hidden) focus()
+          if (!online) welcome?.hide()
           mode = online
-          void workspaces.transition(online, false, false, !hidden)
+          void workspaces.transition(online, false, !hidden)
         }
       } else if (view.phase !== 'renewing' && view.phase !== 'saving' && mode !== undefined) {
         entering = undefined
@@ -576,8 +577,13 @@ async function main(): Promise<void> {
       }
     }
     function activate() {
+      if (unavailable() || leaving || deciding) return
       hidden = false
-      if (!workspaces.focus()) focus()
+      if (mode === undefined || failedToOpen) {
+        focus()
+        return
+      }
+      void workspaces.restore()
     }
     const background = lifyBackground(lify.userData, lify.productName, (): string => workspaces.language(), activate)
     function lastClosed() {
@@ -596,16 +602,40 @@ async function main(): Promise<void> {
         welcome.hide()
         welcome.webContents.send(WELCOME_IPC.enterpriseState, presentation(view))
       },
-      focusAccount(feedback) {
+      interruption: () => interruptedAt,
+      async showSupport(feedback) {
+        const view = await account.enterprise('read')
+        if (unavailable() || leaving || !welcome || welcome.isDestroyed()) return
+        if (view.phase !== (feedback ? 'signedIn' : 'offline')) return
+        welcome.webContents.send(WELCOME_IPC.enterpriseState, { ...presentation(view), feedback })
         focus()
-        if (feedback) void account.enterprise('read').then((view) => {
-          if (welcome && !welcome.isDestroyed() && view.phase === 'signedIn') {
-            welcome.webContents.send(WELCOME_IPC.enterpriseState, { ...presentation(view), feedback: true })
-          }
-        })
       },
+      signOut,
       lastClosed, background,
     }, workspaceFailed)
+    async function signOut(parent: BrowserWindow | undefined, clear: boolean) {
+      if (unavailable() || leaving || deciding) return
+      deciding = true
+      try {
+        if (!await workspaces.approve(false, parent, clear) || unavailable()) return
+      } finally {
+        deciding = false
+      }
+      leaving = true
+      entering = undefined
+      failedToOpen = false
+      interruptedAt = undefined
+      mode = undefined
+      teardown = workspaces.transition(undefined, clear).then(() => true, () => false)
+      try {
+        const view = await account.enterprise('logout')
+        const result = await teardown ? view : { phase: 'error', reason: clear ? 'clear' : 'workspace' } as const
+        if (welcome && !welcome.isDestroyed()) welcome.webContents.send(WELCOME_IPC.enterpriseState, presentation(result))
+        focus()
+      } finally {
+        leaving = false
+      }
+    }
     try {
       welcome = await openWelcomeWindow(locale, {
         mock: lify.mock,
@@ -632,37 +662,18 @@ async function main(): Promise<void> {
           if (leaving || closing) return { phase: 'ending' }
           if (action === 'read') return presentation(await account.enterprise('read'))
           if (sleeping || (deciding && action !== 'reconnect')) return account.enterprise('read')
-          if (action === 'preferences' && welcome && mode !== undefined) {
-            background.menu(welcome)
+          if (action === 'dismiss') {
+            welcome?.hide()
+            activate()
             return account.enterprise('read')
           }
           if (action === 'start' && !await teardown) {
             workspaceFailed()
             return { phase: 'error', reason: 'workspace' }
           }
-          if ((action === 'open' || action === 'local') && mode !== undefined) {
-            void workspaces.transition(mode, false, action === 'local')
+          if (action === 'logout') {
+            await signOut(welcome, false)
             return account.enterprise('read')
-          }
-          if (action === 'clear' || action === 'logout' || action === 'switch') {
-            if (action === 'switch' && !account.canUse('switch')) return account.enterprise('read')
-            deciding = true
-            const approved = await workspaces.approve(false, welcome)
-            deciding = false
-            if (!approved || unavailable()) return account.enterprise('read')
-            leaving = true
-            entering = undefined
-            failedToOpen = false
-            interruptedAt = undefined
-            mode = undefined
-            const clear = action === 'clear' && account.workspaceOwner() !== undefined
-            teardown = workspaces.transition(undefined, clear).then(() => true, () => false)
-            const view = await account.enterprise('logout')
-            const success = await teardown
-            leaving = false
-            const result = success ? view : { phase: 'error', reason: clear ? 'clear' : 'workspace' } as const
-            if (welcome && !welcome.isDestroyed()) welcome.webContents.send(WELCOME_IPC.enterpriseState, presentation(result))
-            return result
           }
           return account.enterprise(action)
         },
@@ -749,7 +760,7 @@ async function main(): Promise<void> {
     app.on('before-quit', beforeQuit)
     welcome.once('closed', shutdown)
     const initial = presentation(await account.enterprise('read'))
-    if (!unavailable() && initial.phase !== 'signedIn') focus()
+    if (!unavailable() && initial.phase !== 'signedIn' && initial.phase !== 'offline') focus()
     return
   }
   const primaryRuntime = development

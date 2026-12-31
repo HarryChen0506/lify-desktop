@@ -207,6 +207,8 @@ export interface Config {
 ```ts config-catalog
 /** Gateway transport configuration. */
 export interface Config {
+  /** Restrict calls and streams to these namespace/method names, including for owners. Omission permits all registered methods. */
+  readonly allowedEndpoints?: string[] | 'all'
   /** WebSocket Ping interval from 1 through 2,147,483,647 milliseconds. @default 2000 */
   readonly websocketHeartbeatIntervalMs?: number
   /** Buffered uplink frame bytes one logical stream may hold before it fails with `gateway/uplink-overflow`. @default 262144 */
@@ -252,6 +254,8 @@ export interface Config {
 ```ts config-catalog
 /** Session Controller deployment policy. */
 export interface Config {
+  /** Disable Agent promotion when opening a stored conversation. */
+  readonly passiveHistory?: boolean
   /** Moved to the `workspace-files` plugin; a value here fails configuration loading. */
   readonly nativeOpen?: never
   /** Positive integral milliseconds of list work before yielding between complete rows. */

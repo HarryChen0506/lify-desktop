@@ -4,7 +4,7 @@ import type { EnterpriseWelcome } from '../welcome-api.ts'
 import type { DiagnosticReport, SupportCommand, SupportResult } from '../lify-support-api.ts'
 
 const zh = {
-  feedback: '意见反馈', back: '返回账号', check: '检查连接', again: '重新检测', save: '导出诊断', busy: '正在处理…',
+  feedback: '意见反馈', back: '关闭', check: '检查连接', again: '重新检测', save: '导出诊断', busy: '正在处理…',
   note: '仅检查服务和本机状态，不调用模型。报告不含员工身份、对话、文件路径或凭证。',
   portal: '企业门户', authorization: '登录授权', gateway: '模型网关', models: '可用模型', search: '内网搜索',
   storage: '系统安全存储', directory: '数据目录读写', loopback: '本机回环监听',
@@ -17,10 +17,10 @@ const zh = {
   privacy: '将关联当前员工、版本、系统、架构及环境。请先遮盖截图和正文中的敏感信息。',
   saved: '已导出诊断。', cancelled: '已取消导出。', invalid: '请检查请求编号和 PNG 截图（不超过 1600 万像素）。',
   error: '操作失败。请检查系统权限，导出时请选择新文件名。', rejected: '提交被拒绝，请检查内容和账号权限。',
-  denied: '当前操作不可用，请返回账号并重新检查登录状态。', unconfirmed: '无法确认是否已提交，请先向管理员核实，避免重复提交。',
+  denied: '当前操作不可用，请重新检查登录状态。', unconfirmed: '无法确认是否已提交，请先向管理员核实，避免重复提交。',
 }
 const en: typeof zh = {
-  feedback: 'Feedback', back: 'Back to account', check: 'Check connection', again: 'Check again', save: 'Export diagnostics', busy: 'Working…',
+  feedback: 'Feedback', back: 'Close', check: 'Check connection', again: 'Check again', save: 'Export diagnostics', busy: 'Working…',
   note: 'Checks services and local access without calling a model. Reports exclude identity, messages, paths and credentials.',
   portal: 'Company portal', authorization: 'Sign-in access', gateway: 'Model gateway', models: 'Available models', search: 'Internal search',
   storage: 'Secure storage', directory: 'Data folder access', loopback: 'Local callback listener',
@@ -33,7 +33,7 @@ const en: typeof zh = {
   privacy: 'Includes your account, version, OS, architecture and environment. Remove sensitive data from text and screenshots first.',
   saved: 'Diagnostics exported.', cancelled: 'Export cancelled.', invalid: 'Check the request ID and PNG (up to 16 megapixels).',
   error: 'Check permissions and choose a new filename when exporting.', rejected: 'Submission rejected. Check details and permissions.',
-  denied: 'Return to your account and check sign-in status.', unconfirmed: 'Delivery uncertain. Check with your administrator before resubmitting.',
+  denied: 'Check your sign-in status.', unconfirmed: 'Delivery uncertain. Check with your administrator before resubmitting.',
 }
 const categories = ['feature', 'bug', 'model', 'skill', 'other'] as const
 const checks = ['portal', 'authorization', 'gateway', 'models', 'search', 'directory', 'storage', 'loopback'] as const

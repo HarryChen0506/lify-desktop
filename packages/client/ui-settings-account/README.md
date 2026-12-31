@@ -13,7 +13,7 @@ Server-expired account credentials clear the displayed account details and emit 
 
 ## Summary
 
-In enterprise workspaces the desktop bridge supplies employee details, primary and additional departments, and active devices. Signing out one or all other devices requires confirmation. A separate permission controls the administration link. Profile and administration pages verify identity in the browser.
+Enterprise users can manage devices, change notification preferences and check offline access.
 
 The Account settings section displays DeepSeek login state and offers browser sign-in and cancellation; the sidebar account menu provides Platform sign-out. Desktop users also receive a resumable introduction to account credit and presentation preferences.
 
@@ -29,6 +29,8 @@ A new account-model sign-in-required event displays “Model unavailable. Please
 
 <a id="use-this-package"></a>
 ## Use this package
+
+In enterprise workspaces the desktop bridge supplies employee details, primary and additional departments, and active devices. Signing out one or all other devices requires confirmation. The sidebar signs out this device while retaining history. Work account settings control background tasks, notifications and startup. They request confirmation before clearing this account’s local data and signing out. A separate permission controls the administration link. Profile and administration pages verify identity in the browser.
 
 Settings, feedback and sign-in actions use 14px shared Regular icons with 1px strokes. The package-local logout icon uses the same size and fixed stroke weight without a separately positioned inner SVG. The sign-in dialog aligns the trailing edges of its close button and footer actions with a shared 24px inset.
 

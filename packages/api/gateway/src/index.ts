@@ -163,6 +163,8 @@ const SRC_JSON_CODEC: TypertCodec = { mode: 'src-json' }
 
 /** Gateway transport configuration. */
 export interface Config {
+  /** Restrict calls and streams to these namespace/method names, including for owners. Omission permits all registered methods. */
+  readonly allowedEndpoints?: string[] | 'all'
   /** WebSocket Ping interval from 1 through 2,147,483,647 milliseconds. @default 2000 */
   readonly websocketHeartbeatIntervalMs?: number
   /** Buffered uplink frame bytes one logical stream may hold before it fails with `gateway/uplink-overflow`. @default 262144 */
@@ -227,6 +229,7 @@ export class TypertGatewayError extends RemoteError<TypertGatewayErrorCode> {
 export class TypertGatewayService extends Service implements TypertGateway {
   static inject = ['typert', 'remoteAccess']
   static Config: z<Config> = z.object({
+    allowedEndpoints: z.union([z.const('all'), z.array(z.string().min(1))]).default('all'),
     websocketHeartbeatIntervalMs: z.number().step(1).min(1).max(MAX_TIMER_DELAY_MS)
       .default(DEFAULT_WEBSOCKET_HEARTBEAT_INTERVAL_MS),
     streamInboxBytes: z.number().step(1).min(1).default(DEFAULT_STREAM_INBOX_BYTES),
@@ -241,6 +244,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
     failure: error => rpcError(error),
   }
 
+  private readonly allowedEndpoints: ReadonlySet<string> | undefined
   private srcClaims: ReadonlySet<string> | undefined
   private remoteEvents: RegisteredRemoteEventSource | undefined
   private readonly remoteEventClients = new Map<RemoteEventClientId, RemoteEventClient>()
@@ -256,6 +260,9 @@ export class TypertGatewayService extends Service implements TypertGateway {
   constructor(ctx: Context, config: Config) {
     super(ctx, 'typertGateway')
     const resolved = config as ResolvedConfig
+    if (resolved.allowedEndpoints !== undefined && resolved.allowedEndpoints !== 'all') {
+      this.allowedEndpoints = new Set(resolved.allowedEndpoints)
+    }
     ctx.on('internal/service', () => {
       this.srcClaims = undefined
     })
@@ -780,6 +787,11 @@ export class TypertGatewayService extends Service implements TypertGateway {
   ): Promise<PreparedInvocation> {
     const endpoint = endpointOf(request.namespace, request.method)
     assertPeerLive(request.peer, endpoint)
+    if (this.allowedEndpoints && !this.allowedEndpoints.has(endpoint)) {
+      throw new RemoteError('remote-access/denied', 'This operation is disabled for this Host.', {
+        action: endpoint, reason: 'endpoint-disabled',
+      })
+    }
     const descriptor = this.resolveDescriptor(request.namespace, request.method, endpoint)
     assertExactArguments(request.args, descriptor, endpoint)
     const validated = validateArguments(descriptor, request.args, endpoint)

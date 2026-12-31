@@ -24,7 +24,7 @@
     "config": {
       "environment": "dev",
       "version": 1,
-      "offlineHours": 8,
+      "offlineHours": 24,
       "foregroundMinutes": 5,
       "backgroundMinutes": 15,
       "models": [
@@ -65,7 +65,7 @@
     "config": {
       "environment": "dev",
       "version": 1,
-      "offlineHours": 8,
+      "offlineHours": 24,
       "foregroundMinutes": 5,
       "backgroundMinutes": 15,
       "models": [

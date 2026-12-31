@@ -716,6 +716,28 @@ describe('TypertGatewayService', () => {
     }), 'gateway/definition-unavailable')
   })
 
+  it.each([
+    { endpoints: [], allowed: false },
+    { endpoints: ['goals/create'], allowed: false },
+    { endpoints: ['goals/passthrough'], allowed: true },
+  ])('restricts owner dispatch to $endpoints', async ({ endpoints, allowed }) => {
+    const ctx = new Context()
+    try {
+      await ctx.plugin(TypertRegistry)
+      await ctx.plugin(RemoteAccessService)
+      await ctx.plugin(TypertGatewayService, { allowedEndpoints: endpoints })
+      await ctx.plugin(GoalService)
+      const result = ctx.typertGateway.invoke({
+        peer: ownerPeer(ctx), namespace: 'goals', method: 'passthrough', args: { value: 'local' },
+      })
+      if (allowed) await expect(result).resolves.toBe('local')
+      else await expect(result).rejects.toMatchObject({ code: 'remote-access/denied', details: { reason: 'endpoint-disabled' } })
+      expect(rawGoalService(ctx).calls).toEqual(allowed ? ['passthrough'] : [])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('seeds the no-downgrade guard from definitions present before Gateway startup', async () => {
     const ctx = new Context()
     await ctx.plugin(TypertRegistry)

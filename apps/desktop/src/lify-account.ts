@@ -671,7 +671,7 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
       activate(session)
     }
     if (action === 'reconnect') await recheck()
-    if ((action === 'switch' && canUse('switch')) || (action === 'logout' && (session || suspended))) {
+    if (action === 'logout' && (session || suspended)) {
       ending ??= signOut().finally(() => { ending = undefined })
       await ending
     }
@@ -703,6 +703,7 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
   const recovery = restore()
   return {
     enterprise: ctx.lifyAccount.enterprise, support, employee, modelPolicy, issueModel,
+    offlinePolicy: () => view.phase === 'offline' && canUse('history') ? cached : undefined,
     ensureAccess, activity, afterWake, recheck, setForeground, canUse, workspaceOwner,
     dispose: () => ctx.fiber.dispose(),
   }

@@ -24,7 +24,7 @@ export const employees = {
 /** Synthetic routes never contact an upstream provider. */
 export const config = {
   foregroundMinutes: 5, backgroundMinutes: 15,
-  environment: 'dev', version: 1, offlineHours: 8, deviceLimit: 5, models: [
+  environment: 'dev', version: 1, offlineHours: 24, deviceLimit: 5, models: [
     { id: 'lify-internal', name: 'Lify Local', source: 'internal', contextWindow: 128000 },
     { id: 'lify-external', name: 'Lify Cloud', source: 'external', contextWindow: 128000 },
   ], defaultModel: 'lify-internal',

@@ -94,7 +94,7 @@ export class MockGrants {
   readonly verificationKey = this.keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64')
   readonly controls = {
     rejectFeedback: false, noModels: false, search: false, failSearch: false, failModel: false, streamDelay: 15,
-    deviceLimit: 5, clientVersion: '', version: 1, offlineHours: 8, unavailable: false, incompatible: false, revoked: false }
+    deviceLimit: 5, clientVersion: '', version: 1, offlineHours: 24, unavailable: false, incompatible: false, revoked: false }
 
   private signed(data: object) {
     const signature = sign(null, Buffer.from(JSON.stringify(data)), this.keys.privateKey).toString('base64url')

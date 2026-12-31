@@ -458,6 +458,12 @@ export class SessionInputShell implements SessionInput {
    * @param allowEmpty - explicitly admit empty continuation input through the default sink.
    */
   submit(mode: InputSubmitMode = 'queue', source?: 'click' | 'enter', allowEmpty = false): void {
+    const offline = (globalThis as typeof globalThis & { dshOffline?: { sendNotice: string } }).dshOffline
+    if (offline) {
+      this.persistCurrentDraft()
+      this.notify('error', offline.sendNotice)
+      return
+    }
     if (this.disposed) return
     const timestamp = Date.now()
     let state: MessageSubmissionState | undefined
