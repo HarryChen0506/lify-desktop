@@ -6,7 +6,7 @@
 
 | 对象 | 本机验收基线 |
 | --- | --- |
-| Desktop | `feature/enterprise-login` 的 `1a86a9f9c` |
+| Desktop | `feature/enterprise-login` 中标题为 `feat(desktop): pin private HTTP approval and check all Lify deployment manifests` 的提交 |
 | Portal 初验 | `feature/lify-desktop-auth` 的 `87fd57e` |
 | Portal 故障复验 | `fix/lify-session-errors` 依次提交 `ccba944` 和 `1c1b733`，日常分支尚未包含两次修复 |
 

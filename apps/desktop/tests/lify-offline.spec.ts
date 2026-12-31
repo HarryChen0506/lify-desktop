@@ -63,15 +63,15 @@ it('imports original files once and binds the material to its source lock', () =
   const { lock, material, destination, relative } = fixture()
   importMaterial(material, lock, destination)
   expect(readFileSync(join(destination, relative), 'utf8')).toBe('{}\n')
-  expect(() => importMaterial(material, lock, destination)).toThrow(/EEXIST/u)
+  expect(() => { importMaterial(material, lock, destination) }).toThrow(/EEXIST/u)
   writeFileSync(lock, '{}')
-  expect(() => importMaterial(material, lock, destination)).toThrow(/stale/u)
+  expect(() => { importMaterial(material, lock, destination) }).toThrow(/stale/u)
 })
 
 it.each(['SOURCE.md', 'dependency-inventory.json', 'pnpm-metadata-v12.tar.gz'])('refuses changes to %s', (file) => {
   const { lock, material, destination } = fixture()
   writeFileSync(join(material, file), 'changed')
-  expect(() => importMaterial(material, lock, destination)).toThrow(/SHA256SUMS/u)
+  expect(() => { importMaterial(material, lock, destination) }).toThrow(/SHA256SUMS/u)
 })
 
 it.each(['link', 'traversal', 'changed'])('rejects a repacked archive with %s', (kind) => {
@@ -84,7 +84,7 @@ it.each(['link', 'traversal', 'changed'])('rejects a repacked archive with %s', 
   create({ file, cwd: root, gzip: true, sync: true, prefix: kind === 'traversal' ? '..' : '' }, [relative])
   const sums = join(material, 'SHA256SUMS')
   writeFileSync(sums, sha256(file) + readFileSync(sums, 'utf8').slice(64))
-  expect(() => importMaterial(material, lock, destination)).toThrow(/unsafe|metadata mismatch/u)
+  expect(() => { importMaterial(material, lock, destination) }).toThrow(/unsafe|metadata mismatch/u)
 })
 
 it('requires the selected ARM64 Office payload and verifies its bytes', () => {
@@ -97,8 +97,9 @@ it('requires the selected ARM64 Office payload and verifies its bytes', () => {
   const file = join(engine, 'bin/dsoffice')
   writeFileSync(file, 'test')
   const files = { 'bin/dsoffice': sha256(file) }
-  const manifest = (platform: string, version: string) => writeFileSync(join(engine, 'prebuilds.json'),
-    JSON.stringify({ platform, version, status: 'built', files }))
+  const manifest = (platform: string, version: string) => {
+    writeFileSync(join(engine, 'prebuilds.json'), JSON.stringify({ platform, version, status: 'built', files }))
+  }
   manifest('darwin-x64', '1.0.0')
   expect(() => verifyOffice(root)).toThrow()
   manifest('darwin-arm64', '1.0.1')
