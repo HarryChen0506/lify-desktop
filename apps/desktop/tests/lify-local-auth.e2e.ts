@@ -1,15 +1,12 @@
 /** Opt-in G acceptance on the retained local batch. No model or search actions. */
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, lstatSync, mkdtempSync, renameSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { join, resolve } from 'node:path'
-import { _electron, chromium, request, type Page } from 'playwright'
+import { existsSync, mkdtempSync, renameSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
+import { chromium, request, type Page } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { z } from 'zod'
-import { localProfiles } from '../scripts/lify-local.ts'
-import { developmentRuntimeDirectory } from '../scripts/desktop-build-paths.mjs'
-import { writeDesktopLocaleCache } from '../src/locale-cache.ts'
+import { setup } from './lify-local-launch.ts'
 
 const run = process.env.LIFY_LOCAL_AUTH
 const root = resolve(import.meta.dirname, '..')
@@ -24,54 +21,6 @@ function guard(dir: string, action: 'status' | 'finish') {
     env: { PATH: process.env.PATH }, encoding: 'utf8', stdio: 'pipe', timeout: 40_000,
   })
   return z.object({ changeRequired: z.boolean(), devices: z.array(z.number()) }).parse(JSON.parse(result))
-}
-
-function setup(dir: string) {
-  const { env, browser } = localProfiles(join(dir, 'desktop'), readFileSync(join(dir, 'review.sha256'), 'utf8'))
-  const home = mkdtempSync(join(env.HOME, 'g-'))
-  const directory = join(home, '.lify-dev', 'electron-user-data')
-  writeDesktopLocaleCache(directory, 'en')
-  for (const name of ['renderer', 'lib']) {
-    const link = join(home, name)
-    if (!existsSync(link)) symlinkSync(join(root, name), link, 'dir')
-    expect(readlinkSync(link)).toBe(join(root, name))
-  }
-  const files = {
-    'package.json': JSON.stringify({ name: 'lify-local-auth', main: 'entry.mjs' }),
-    'entry.mjs': [
-      "import { app, shell } from 'electron'",
-      "app.setPath('home', app.getAppPath())",
-      "shell.openExternal = async () => { throw new Error('External navigation blocked') }",
-      'const send = globalThis.fetch',
-      'const hosts = new Set()',
-      'globalThis.fetch = (url, options) => {',
-      '  const target = new URL(url)',
-      "  if (target.protocol === 'http:' && target.hostname === '127.0.0.1' && Number(target.port) > 1024",
-      "    && !['3101','3102','5174'].includes(target.port) && options?.method === 'POST'",
-      "    && target.pathname === '/api/settings/describe') hosts.add(target.origin)",
-      '  if (hosts.has(target.origin)) return send(url, options)',
-      "  if (target.origin !== 'http://127.0.0.1:39160' || process.env.LOCAL_DISCONNECT) throw new TypeError('Offline')",
-      '  return send(url, options)',
-      '}',
-      "await import('./lib/main.js')",
-    ].join('\n'),
-  }
-  for (const [name, content] of Object.entries(files)) {
-    const path = join(home, name)
-    if (!existsSync(path)) writeFileSync(path, content, { flag: 'wx', mode: 0o600 })
-    if (!lstatSync(path).isFile() || readFileSync(path, 'utf8') !== content) throw new Error('Unexpected launcher')
-  }
-  const executablePath: unknown = createRequire(import.meta.url)('electron')
-  if (typeof executablePath !== 'string') throw new Error('Missing Electron executable')
-  const launch = (offline = false) => _electron.launch({
-    executablePath, args: [home], timeout: 20_000, env: {
-      LIFY_ENV: env.LIFY_ENV, LIFY_CONFIG: env.LIFY_CONFIG, LIFY_PORTALS: env.LIFY_PORTALS,
-      LIFY_DEV_SHA256: env.LIFY_DEV_SHA256, ...(offline && { LOCAL_DISCONNECT: '1' }),
-      DSH_DESKTOP_PRIMARY_RUNTIME_DIR: developmentRuntimeDirectory(),
-      DSH_DESKTOP_DSH_DIR: join(root, '.desktop-build/development/project'),
-    },
-  })
-  return { home, browser, directory, launch }
 }
 
 it.skipIf(!run)('checks local desktop identity, device ownership and revocation', async () => {
@@ -98,7 +47,8 @@ it.skipIf(!run)('checks local desktop identity, device ownership and revocation'
   expect(initial).toHaveLength(3)
   expect(await devices(a)).toHaveLength(1)
   const { home, browser: profileDir, launch, directory } = setup(dir)
-  const chrome = await chromium.launchPersistentContext(mkdtempSync(join(profileDir, 'g-')), {
+  const chromeDir = mkdtempSync(join(profileDir, 'g-'))
+  const chrome = await chromium.launchPersistentContext(chromeDir, {
     channel: 'chrome', env: { HOME: home }, serviceWorkers: 'block', args: ['--disable-background-networking'],
   })
   onTestFinished(() => chrome.close())
@@ -323,5 +273,8 @@ it.skipIf(!run)('checks local desktop identity, device ownership and revocation'
   await onlineWindow()
   expect(await devices(a)).toHaveLength(1)
   guard(dir, 'finish')
+  writeFileSync(join(dir, 'G-active.json'), JSON.stringify({
+    home: relative(dir, home), chrome: relative(dir, chromeDir),
+  }), { mode: 0o600 })
   expect((await manager.post('/api/auth/logout')).status()).toBe(200)
 })
