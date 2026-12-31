@@ -58,44 +58,41 @@ enum OtherSpaceWindow: Equatable {
     }
 }
 
-extension AXWorker {
-    /// Makes the checks that can refuse a show before anything acts, and returns the step that shows the window:
-    /// the window to show is selected, and what restoring or expanding it needs is resolved. A hidden application
-    /// exposes its windows only once it is unhidden, so for it the returned step selects after it unhides.
-    func resolveShow(_ requested: UInt32?, owner: ProcessIdentity, access: AXAccess, cancellation: CancellationLatch,
-                     deadline: ContinuousClock.Instant, sessionState: @escaping @Sendable () -> Bool?,
-                     shelf: StageManagerShelf?) async throws -> () async throws -> JSONValue {
-        func result(_ id: UInt32, dispatched: Bool, changed: JSONValue) -> JSONValue {
-            .object(["windowId": .string(String(id)), "dispatched": .bool(dispatched),
-                     "foregroundChanged": changed])
-        }
-        let initial = NativePlatform.foregroundAppWindow()
-        func foregroundChange() -> JSONValue {
-            let final = NativePlatform.foregroundAppWindow()
-            return ForegroundObservation.change(beforePID: initial.pid, beforeWindow: initial.windowID,
-                                                afterPID: final.pid, afterWindow: final.windowID)
-        }
-        let animation = await ApplicationCatalog.animationDuration
-        var activeRestoration: WindowRestoration?
+/// A show resolved from the AX worker's current observation. Its AX references stay on that worker.
+struct PreparedWindowShow {
+    private enum Step {
+        case shown(UInt32)
+        case restore(ShowTarget, WindowRestoration)
+        case expand(UInt32, WindowServerStripDesktop, FocusTarget)
+    }
+
+    private enum Preparation {
+        case unhide([UInt32])
+        case selected(Step)
+    }
+
+    private struct Target {
+        let requested: UInt32?
+        let owner: ProcessIdentity
+        let access: AXAccess
+        let cancellation: CancellationLatch
+        let deadline: ContinuousClock.Instant
+        let sessionState: @Sendable () -> Bool?
+        let shelf: StageManagerShelf?
+        let initial: (pid: Int32?, windowID: UInt32?)
+        let animation: Double
+
         func restoration() throws -> WindowRestoration {
-            if let activeRestoration { return activeRestoration }
             guard let pid = initial.pid else { throw unavailable("Cannot identify the application to return focus to.") }
-            let created = try WindowRestoration(owner: owner, access: access, previousPID: pid, previousWindow: initial.windowID,
+            return try WindowRestoration(owner: owner, access: access, previousPID: pid, previousWindow: initial.windowID,
                 cancellation: cancellation, sessionState: sessionState, animation: animation, deadline: deadline,
                 shelf: shelf, appScoped: requested == nil)
-            activeRestoration = created
-            return created
         }
-        /// What the selected window needs before it is shown; resolving it changes nothing on the desktop.
-        enum Step {
-            case shown(UInt32)
-            case restore(ShowTarget, WindowRestoration)
-            case expand(UInt32, WindowServerStripDesktop, FocusTarget)
-        }
-        func select() throws -> Step {
+
+        func select(restored: WindowRestoration? = nil) throws -> Step {
             switch try access.selectWindowForShow(requested, owner: owner, shelf: shelf) {
             case .visible(let shown): return .shown(shown)
-            case .needs(let target): return .restore(target, try restoration())
+            case .needs(let target): return .restore(target, try restored ?? restoration())
             case .expandElsewhere(let id):
                 guard let previousPID = initial.pid, let previousWindow = try access.focusedWindowID(previousPID) else {
                     throw elsewhere("Window \(id) is in the Stage Manager strip on another Space, and no focused window can take the focus back.")
@@ -104,32 +101,77 @@ extension AXWorker {
                 return .expand(id, desktop, FocusTarget(pid: previousPID, windowID: previousWindow))
             }
         }
-        let hidden = try hiddenWindowIDsForShow(requested, owner: owner, access: access)
-        let selected = hidden == nil ? try select() : nil
-        return {
-            if let hidden { try await restoration().unhide(windowIDs: hidden, on: self) }
-            let unhidden = hidden != nil
-            switch try selected ?? select() {
-            case .shown(let shown): return result(shown, dispatched: unhidden, changed: foregroundChange())
-            case .restore(let target, let restoration):
-                let shown = try await restoration.run(target, on: self, initial: initial)
-                return result(shown.id, dispatched: unhidden || shown.dispatched, changed: foregroundChange())
-            case .expand(let id, let desktop, let original):
-                try await StripExpansion(desktop: desktop, animation: .seconds(animation)).run(
-                    target: FocusTarget(pid: owner.pid, windowID: id), original: original,
-                    deadline: deadline, cancellation: cancellation, sessionState: sessionState)
-                return result(id, dispatched: true, changed: foregroundChange())
+
+        /// Hidden applications expose their windows only after unhiding.
+        func prepare() throws -> Preparation {
+            let ids = NativePlatform.applicationWindows(owner.pid)
+                .filter { window in requested.map { window.windowID == $0 } ?? (window.layer == 0) }.map(\.windowID)
+            if requested == nil || !ids.isEmpty,
+               try access.boolean(AXUIElementCreateApplication(owner.pid), "AXHidden") == true {
+                return .unhide(ids)
             }
+            return .selected(try select())
         }
     }
 
-    /// Return the window IDs to wait for when the app is hidden and eligible to unhide; nil leaves the app untouched.
-    private func hiddenWindowIDsForShow(_ requested: UInt32?, owner: ProcessIdentity, access: AXAccess) throws -> [UInt32]? {
-        let ids = NativePlatform.applicationWindows(owner.pid)
-            .filter { window in requested.map { window.windowID == $0 } ?? (window.layer == 0) }.map(\.windowID)
-        guard requested == nil || !ids.isEmpty,
-              try access.boolean(AXUIElementCreateApplication(owner.pid), "AXHidden") == true else { return nil }
-        return ids
+    private let target: Target
+    private let preparation: Preparation
+
+    init(requested: UInt32?, owner: ProcessIdentity, access: AXAccess, cancellation: CancellationLatch,
+         deadline: ContinuousClock.Instant, sessionState: @escaping @Sendable () -> Bool?,
+         shelf: StageManagerShelf?, initial: (pid: Int32?, windowID: UInt32?), animation: Double) throws {
+        let target = Target(requested: requested, owner: owner, access: access, cancellation: cancellation, deadline: deadline,
+                            sessionState: sessionState, shelf: shelf, initial: initial, animation: animation)
+        self.target = target
+        self.preparation = try target.prepare()
+    }
+
+    /// Run the selected action on the worker that prepared it, then report the foreground change.
+    func run(on worker: isolated AXWorker) async throws -> JSONValue {
+        let step: Step
+        let unhidden: Bool
+        switch preparation {
+        case .unhide(let windowIDs):
+            let restoration = try target.restoration()
+            try await restoration.unhide(windowIDs: windowIDs, on: worker)
+            step = try target.select(restored: restoration)
+            unhidden = true
+        case .selected(let selected):
+            step = selected
+            unhidden = false
+        }
+        let id: UInt32
+        let dispatched: Bool
+        switch step {
+        case .shown(let shown):
+            id = shown
+            dispatched = unhidden
+        case .restore(let selection, let restoration):
+            let shown = try await restoration.run(selection, on: worker, initial: target.initial)
+            id = shown.id
+            dispatched = unhidden || shown.dispatched
+        case .expand(let window, let desktop, let original):
+            try await StripExpansion(desktop: desktop, animation: .seconds(target.animation)).run(
+                target: FocusTarget(pid: target.owner.pid, windowID: window), original: original,
+                deadline: target.deadline, cancellation: target.cancellation, sessionState: target.sessionState)
+            id = window
+            dispatched = true
+        }
+        let final = NativePlatform.foregroundAppWindow()
+        let changed = ForegroundObservation.change(beforePID: target.initial.pid, beforeWindow: target.initial.windowID,
+                                                  afterPID: final.pid, afterWindow: final.windowID)
+        return .object(["windowId": .string(String(id)), "dispatched": .bool(dispatched), "foregroundChanged": changed])
+    }
+}
+
+extension AXWorker {
+    func resolveShow(_ requested: UInt32?, owner: ProcessIdentity, access: AXAccess, cancellation: CancellationLatch,
+                     deadline: ContinuousClock.Instant, sessionState: @escaping @Sendable () -> Bool?,
+                     shelf: StageManagerShelf?) async throws -> PreparedWindowShow {
+        let initial = NativePlatform.foregroundAppWindow()
+        let animation = await ApplicationCatalog.animationDuration
+        return try PreparedWindowShow(requested: requested, owner: owner, access: access, cancellation: cancellation,
+                                      deadline: deadline, sessionState: sessionState, shelf: shelf, initial: initial, animation: animation)
     }
 }
 
@@ -380,7 +422,7 @@ private final class WindowRestoration {
     /// Unhide the app on its own Spaces and return focus if unhiding brought it in front, including after cancellation.
     func unhide(windowIDs: [UInt32], on worker: isolated AXWorker) async throws {
         try checkTarget()
-        try await withCleanup(on: worker) {
+        do {
             try await ApplicationCatalog.unhideForShow(owner)
             await worker.showDispatched(owner, window: windowIDs.count == 1 ? windowIDs.first : nil)
             let until = min(deadline, ContinuousClock.now + .seconds(animation))
@@ -389,18 +431,16 @@ private final class WindowRestoration {
                 try await cancellation.pause(milliseconds: 16)
             }
             try await restoreFocus(on: worker)
+        } catch {
+            try await cleanup(on: worker)
+            throw error
         }
     }
 
-    private func withCleanup<T>(on worker: isolated AXWorker, _ body: () async throws -> T) async throws -> T {
-        do {
-            return try await body()
-        } catch {
-            try await CancellationLatch.forCleanup {
-                await releaseHelperForeground(on: worker)
-                if !handoffPending { try await restoreFocus(on: worker) }
-            }
-            throw error
+    private func cleanup(on worker: isolated AXWorker) async throws {
+        try await CancellationLatch.forCleanup {
+            await releaseHelperForeground(on: worker)
+            if !handoffPending { try await restoreFocus(on: worker) }
         }
     }
 
@@ -408,7 +448,7 @@ private final class WindowRestoration {
              initial: (pid: Int32?, windowID: UInt32?)) async throws -> (id: UInt32, dispatched: Bool) {
         try checkTarget()
         guard NativePlatform.foregroundAppWindow() == initial else { throw unavailable("The foreground changed before restoration.") }
-        return try await withCleanup(on: worker) {
+        do {
             let dispatched: Bool
             switch selection {
             case .window(let id, let window):
@@ -459,6 +499,9 @@ private final class WindowRestoration {
                 guard let id = try await visibleAppWindow(on: worker, allowGrouping: false) else { throw unavailable("The application has no visible window after reopening.") }
                 return (id, dispatched)
             }
+        } catch {
+            try await cleanup(on: worker)
+            throw error
         }
     }
 

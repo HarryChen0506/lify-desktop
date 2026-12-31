@@ -87,7 +87,7 @@ func onlyAPositionInsideTheWindowIsPointerInput(_ x: Double, _ y: Double, _ insi
 /// Runs one operation whose request has `remaining` until its deadline. The first resolve returns "operation" and
 /// the one after a wait returns "current"; `during` runs while the request waits for the client's answer.
 @MainActor private func run(_ steps: Steps, sendsPrepare: Bool = true, target: PointerTarget? = nil,
-                            remaining: Duration = .seconds(5), resolve: () throws -> Void = {},
+                            remaining: Duration = .seconds(5), resolve: @escaping @MainActor () throws -> Void = {},
                             verify: () throws -> Void = {}, during: @escaping @MainActor () throws -> Void = {}) async throws -> String {
     let now = ContinuousClock.now
     let sendPrepare: OperationPrepare.Send = { @MainActor target, latest in
@@ -97,17 +97,22 @@ func onlyAPositionInsideTheWindowIsPointerInput(_ x: Double, _ y: Double, _ insi
         try during()
     }
     var resolved = 0
+    let resolveOperation: @MainActor () async throws -> String = {
+        steps.values.append("resolve")
+        try resolve()
+        resolved += 1
+        return resolved == 1 ? "operation" : "current"
+    }
+    let performOperation: @MainActor (String) async -> String = { operation in
+        steps.values.append("perform \(operation)")
+        return "result"
+    }
     return try await OperationPrepare.execute(
-        sendPrepare: sendsPrepare ? sendPrepare : nil, deadline: now.advanced(by: remaining), now: { now },
-        resolve: { () throws -> String in
-            steps.values.append("resolve")
-            try resolve()
-            resolved += 1
-            return resolved == 1 ? "operation" : "current"
-        },
+        on: MainActor.shared, sendPrepare: sendsPrepare ? sendPrepare : nil, deadline: now.advanced(by: remaining), now: { now },
+        resolve: { _ in try await resolveOperation() },
         target: { (operation: String) throws -> PointerTarget? in steps.values.append("target \(operation)"); return target },
         verify: { (operation: String) throws -> Void in steps.values.append("verify \(operation)"); try verify() },
-        perform: { (operation: String) throws -> String in steps.values.append("perform \(operation)"); return "result" })
+        perform: { _, operation in await performOperation(operation) })
 }
 
 private let pointer = PointerTarget(windowID: 7, position: WindowPoint(x: 20, y: 30), gesture: .move)
@@ -192,4 +197,35 @@ private let pointer = PointerTarget(windowID: 7, position: WindowPoint(x: 20, y:
         try await run(steps, target: pointer, verify: { throw NativeFailure(code: "WINDOW_CHANGED", message: "Window moved or resized") })
     }
     #expect(steps.values == ["resolve", "target operation", "prepare 7 waiting", "verify operation"])
+}
+
+private actor PrepareOwner {
+    private final class Operation {
+        var performed = false
+    }
+
+    private let operation = Operation()
+
+    func exercise() async throws {
+        let result = try await OperationPrepare.execute(
+            on: self, sendPrepare: nil, deadline: .now,
+            resolve: { owner in
+                await Task.yield()
+                owner.assertIsolated()
+                return owner.operation
+            },
+            target: { _ in nil }, verify: { _ in },
+            perform: { owner, operation in
+                await Task.yield()
+                owner.assertIsolated()
+                operation.performed = true
+                return operation
+            })
+        #expect(result === operation)
+        #expect(operation.performed)
+    }
+}
+
+@Test func prepareKeepsActorOwnedValuesAcrossSuspension() async throws {
+    try await PrepareOwner().exercise()
 }

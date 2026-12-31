@@ -12,7 +12,7 @@
 | 反馈与诊断 | 失败保留草稿，主动提交后收到编号。截图和诊断可分开选择。导出的 JSON 不含正文、凭证及员工标识。诊断不推理、不提交搜索词。 | 保存路径由测试提供。提交只在模拟服务内存中保存，未验证长期留存及管理员处理。 |
 | 环境和安装 | 本次复验安装身份、交叉配置拒绝、数据目录及 ASAR 资源检查。历史三份 DMG 分别与本地校验文件相符。 | [环境测试](../../apps/desktop/tests/lify-environment.spec.ts)使用合成清单。双包并装和回退沿用[历史证据](enterprise-plan.md)，未用本次代码重打包。 |
 
-本次定向回归 25 个文件共 552 项通过，Windows 路径大小写用例在 macOS 跳过。无密钥录制会话回放选中 3 项，均通过。中英文 Electron 用例各 1 项通过。桌面和 Host 单独构建，Host 与客户端聚合检查通过。完整发行构建的 Swift 助手问题仍见[分期计划](enterprise-plan.md)。
+本次定向回归 25 个文件共 552 项通过，Windows 路径大小写用例在 macOS 跳过。无密钥录制会话回放选中 3 项，均通过。中英文 Electron 用例各 1 项通过。桌面和 Host 单独构建，Host 与客户端聚合检查通过。完整构建结果见[本机发布验收准备](#62-本机发布验收准备)。
 
 ## 交付给 Portal 的样例
 
@@ -223,7 +223,11 @@ LIFY_LOCAL_FEEDBACK="$RUN" LIFY_JOINT_NODE="$LIFY_JOINT_NODE" pnpm run test:e2e 
 
 用 Node 26.15.1、pnpm 11.28.5 和 Swift 6.1.2 在隔离副本执行 `pnpm run build`。11 项通过，Computer Use 助手编译失败。失败点为 `OperationPrepare.swift` 第 75、84、89 行和 `WindowShow.swift` 第 397 行。Swift 报告非 `Sendable` 泛型结果离开应属的 actor 隔离。用相同 Swift 工具链独立运行 ARM64 Release 编译复现。
 
-修复范围限于助手的 actor 隔离。核对准备流程的 resolve、perform 和收尾回调与调用方保持同一隔离，必要时调整 AXWorker 或请求协调器的调用签名。复跑准备、取消、重新解析及前台恢复相关测试，随后执行完整构建。完整构建通过后才生成本机测试 DMG，并用隔离安装目录验证同环境安装、升级和兼容回退。新 DMG、正式签名公证、受管终端、Windows 和现场试点待验收。脱敏记录保存在 Git 忽略的本机验收目录。
+助手的准备与执行回调显式使用所属 actor，窗口准备结果和恢复流程在 AXWorker 上执行。准备、取消、重新解析与前台恢复定向回归共 34 项通过，覆盖跨暂停点保留非 Sendable 值的回归。Swift 6.1.2 在编译现有的 `SharedHelperTests.swift` 时遇到 `lstat` 参数类型错误，定向套件只在临时副本排除该测试文件。完整 `pnpm run build` 使用原有构建配置复跑，12 项全部通过，包括 Computer Use 助手。
+
+Test DMG 打包停在桌面运行时的依赖准备阶段。离线缓存缺少部分 npm 发布元数据。隔离副本用工作区锁文件和本机缓存尝试离线解析依赖时，运行时检查仍拒绝缺少 LibreOffice ARM64 引擎的产物。本次保持离线，未生成新 DMG。历史 Test 包已从只读挂载复制到临时目录，架构、应用标识、临时签名和隔离用户目录通过核对。历史启动只验证 Electron 主进程，登录界面断言未通过。
+
+新 DMG、同环境安装、升级和回退待补齐依赖缓存后验收。Developer ID 签名、Apple 公证、受管终端、Windows 和现场试点仍待验收。脱敏记录保存在 Git 忽略的本机验收目录。
 
 ### 脱敏记录模板
 
