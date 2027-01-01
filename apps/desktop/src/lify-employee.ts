@@ -1,4 +1,5 @@
 /** Online employee commands. Only projected fields leave the desktop main process. */
+import { localDeviceLabel } from './lify-device-label.ts'
 import { z } from 'zod'
 
 const text = z.string().trim().min(1)
@@ -89,9 +90,13 @@ export async function employeeCommand(input: unknown, access: Access) {
     if (action === 'summary') return { summary }
     const list = inventory.safeParse(await request('devices'))
     if (!list.success || !access.valid()) return { error }
+    const local = await localDeviceLabel()
+    if (!access.valid()) return { error }
     return { details: {
       ...summary, employeeNo: user.employeeNo, email: user.email, position: user.position,
-      departments: user.departments.map(({ path, isPrimary }) => ({ path, isPrimary })), ...list.data.data,
+      departments: user.departments.map(({ path, isPrimary }) => ({ path, isPrimary })),
+      limit: list.data.data.limit,
+      devices: list.data.data.devices.map(device => device.current ? { ...device, ...local } : device),
     } }
   } catch {
     return { error }

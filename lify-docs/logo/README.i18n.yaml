@@ -3,5 +3,5 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write lify-docs/logo/README.md
 /lify-brand-assets:
-  en: 9b232fb7a3d70571
-  zh: dfa695a51aa187fd
+  en: 47a052121451aafe
+  zh: 246a8d265dcc3b18

@@ -150,6 +150,10 @@ it('keeps macOS test and production installations separate under one home in eit
   expect([prod.appId, test.appId]).toEqual(['com.lify.desktop', 'com.lify.desktop.test'])
   expect([prod.mac.extendInfo.CFBundleDisplayName, test.mac.extendInfo.CFBundleDisplayName]).toEqual(['Lify', 'Lify Test'])
   expect(prod.directories.output).not.toBe(test.directories.output)
+  for (const config of [test, prod]) {
+    expect(config.mac.icon).toContain(join('resources', 'icon-macos.png'))
+    expect(config.extraResources).toContainEqual({ from: config.mac.icon, to: 'icon.png' })
+  }
   for (const [first, second] of [[test, prod], [prod, test]] as const) {
     const owner = resolveLifyProfile(true, first.extraMetadata, {}, home)
     mkdirSync(owner.userData, { recursive: true })

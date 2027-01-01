@@ -94,6 +94,7 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     }
     let firstOwner: string | undefined
     const workspace = await onlineWindow()
+    expect(await workspace.locator('html').getAttribute('data-platform')).toBe('darwin')
     const en = language === 'en'
     const accountVisible = () => app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows().toSorted((a, b) => a.id - b.id)[0]?.isVisible())
@@ -249,6 +250,7 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     expect(await workspace.getByText(/充值|剩余额度|余额|Top up|Account balance/i).count()).toBe(0)
     expect(await workspace.getByText(en ? 'Lify administration' : 'Lify 管理后台').count()).toBe(0)
     await workspace.getByText('Office Mac', { exact: false }).first().waitFor({ timeout: 4000 })
+    await workspace.getByText(/macOS \d+/).waitFor({ timeout: 4000 })
     const revoke = workspace.getByRole('button', { name: en ? 'Sign out device' : '退出设备' }).first()
     await revoke.press('Enter', { timeout: 4000 })
     await workspace.getByText(/当前设备将保持|This device will stay/).waitFor({ timeout: 4000 })

@@ -1,12 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-<defs>
-    <linearGradient id="lify-ink" x1="70%" y1="6%" x2="22%" y2="100%">
-      <stop stop-color="#00c9b1"/>
-      <stop offset=".55" stop-color="#009ec7"/>
-      <stop offset="1" stop-color="#154fcb"/>
-    </linearGradient>
-  </defs><g transform="translate(100 100)"><rect width="824" height="824" rx="185" fill="#fff"/><rect x="1" y="1" width="822" height="822" rx="184" fill="none" stroke="#d7e1e7" stroke-width="2"/><svg x="0" y="0" width="824" height="824" viewBox="0 0 1024 1024"><svg width="1024" height="1024" viewBox="32 32 336 336">
-        <path fill="url(#lify-ink)" fill-rule="evenodd" d="M208 109C213 95 221 89 230 91c10 1 13 11 9 24-12 47-33 92-53 125 22 13 54 34 70 37 12 2 18-6 20-18l4-50c1-8 6-13 13-11 7 1 9 7 7 15l-8 50c-3 22-14 34-33 34-27 0-59-18-87-38-18 23-39 42-60 40-16-1-25-13-21-29 4-23 24-44 47-45 10 0 16 2 23 5 18-28 34-80 47-121ZM151 247c-7-5-15-7-22-2-10 6-19 23-15 32 3 7 11 2 18-5 7-7 13-16 19-25Z"/>
-        <circle cx="290" cy="161" r="16" fill="#00bfc1"/>
+<g transform="translate(100 100)"><rect width="824" height="824" rx="185" fill="#fff"/><rect x="1" y="1" width="822" height="822" rx="184" fill="none" stroke="#d7e1e7" stroke-width="2"/><svg x="0" y="0" width="824" height="824" viewBox="0 0 1024 1024"><svg width="1024" height="1024" viewBox="32 32 336 336">
+        <path fill="#0f1115" fill-rule="evenodd" d="M208 109C213 95 221 89 230 91c10 1 13 11 9 24-12 47-33 92-53 125 22 13 54 34 70 37 12 2 18-6 20-18l4-50c1-8 6-13 13-11 7 1 9 7 7 15l-8 50c-3 22-14 34-33 34-27 0-59-18-87-38-18 23-39 42-60 40-16-1-25-13-21-29 4-23 24-44 47-45 10 0 16 2 23 5 18-28 34-80 47-121ZM151 247c-7-5-15-7-22-2-10 6-19 23-15 32 3 7 11 2 18-5 7-7 13-16 19-25Z"/>
+        <circle cx="290" cy="161" r="16" fill="#008287"/>
       </svg></svg></g>
 </svg>

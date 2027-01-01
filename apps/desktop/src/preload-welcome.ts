@@ -2,6 +2,7 @@ import type { AccountView, SignInAttemptId } from '@deepseek-ai/dsh-deepseek-acc
 /** Localized welcome copy and write-only credential actions. */
 
 import { DESKTOP_IPC } from './ipc.ts'
+import { markDocumentPlatform, syncWindowFullscreen } from './preload-platform.ts'
 import { syncNativeTheme } from './preload-theme.ts'
 import { installLinuxCaption } from './linux-caption.ts'
 import { contextBridge, ipcRenderer } from 'electron'
@@ -17,6 +18,10 @@ const dictionary = lifyLocale(resolveDesktopLocale(locale), process.argv.findLas
 const login = process.argv.findLast(arg => arg.startsWith('--lify-login='))
 if (process.argv.includes('--lify-workspace')) {
   if (location.protocol === 'dsh-app:' && location.hostname === 'app' && process.isMainFrame) {
+    if (process.platform === 'darwin') {
+      markDocumentPlatform('web')
+      syncWindowFullscreen()
+    }
     syncNativeTheme()
     if (process.argv.includes('--lify-offline')) {
       contextBridge.exposeInMainWorld('dshOffline', {

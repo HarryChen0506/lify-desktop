@@ -19,6 +19,7 @@ export interface DesktopElectronBuilderConfig {
   readonly asarUnpack: readonly string[]
   readonly extraResources: readonly { readonly from: string, readonly to: 'runtime' | 'icon.png' | 'tray.ico' }[]
   readonly mac: {
+    readonly icon: string
     readonly extendInfo: {
       readonly CFBundleName: string
       readonly CFBundleDisplayName: string

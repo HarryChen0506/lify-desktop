@@ -6,12 +6,28 @@
 .row { justify-content: space-between; }
 .actions { justify-content: flex-end; }
 .card { border: 0.5px solid var(--dsw-alias-settings-card-stroke); background: var(--dsw-alias-settings-card-fill); border-radius: var(--dsw-radius-xl); padding: 4px 16px; margin: 0; }
-dl.card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 24px; padding-block: 14px; }
+.profile { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 24px; margin: 0; padding-block: 10px 14px; }
+.profileLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  border-top: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  padding-block: 6px 2px;
+}
+.profileLinks button { margin-inline: -6px; padding-inline: 6px; font-size: 13px; }
 .card dd { margin: 0; }
 .card .row { padding-block: 10px; }
 .card .row + .row { border-top: 0.5px solid var(--dsw-alias-settings-card-stroke); }
 .section .tag { display: inline-block; margin-inline-start: 8px; padding: 0 7px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-interactive-bg-hover); line-height: 20px; }
+.device { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 220px; }
+.device > svg { flex: none; }
+.deviceTitle { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-weight: 500; }
+.deviceTitle .tag { margin-inline-start: 0; font-weight: 400; }
+.deviceHeading { display: flex; align-items: baseline; gap: 8px; }
+.deviceCount { color: var(--dsw-alias-label-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
+.row .refresh { width: 28px; padding: 0; }
 .removal { flex: 1 1 220px; line-height: 18px; }
+.row .clearDevice { color: var(--dsw-alias-state-error-primary); }
 :global(#root):has(.offline) { box-sizing: border-box; padding-block-start: 34px; }
 .offline {
   position: fixed;
@@ -28,7 +44,13 @@ dl.card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 24
   border-bottom: 1px solid var(--dsw-alias-settings-card-stroke);
   -webkit-app-region: no-drag;
 }
+:global(html[data-platform='darwin']:not([data-fullscreen])) .offline {
+  box-sizing: border-box;
+  padding-inline: 84px;
+  -webkit-app-region: drag;
+}
 .offline button {
+  -webkit-app-region: no-drag;
   border: 0;
   background: transparent;
   color: var(--dsw-alias-label-primary);

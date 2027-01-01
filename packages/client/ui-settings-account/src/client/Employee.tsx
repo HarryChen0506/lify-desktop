@@ -1,6 +1,9 @@
 /** Enterprise-only settings in an authenticated Lify window. */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, Menu, Modal, Switch, Toast, IconSettingsOutlineRegular, IconUserOutlineRegular, IconPaperPlaneOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  Button, Menu, Modal, Switch, Toast, Tooltip, IconWindowOutlineRegular, IconRefreshOutlineRegular, IconRightUpOutlineRegular,
+  IconSettingsOutlineRegular, IconUserOutlineRegular, IconPaperPlaneOutlineRegular,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { LogoutIcon } from './LogoutIcon.tsx'
 import menu from './AccountMenu.module.css'
@@ -9,7 +12,7 @@ import css from './Employee.module.css'
 
 type Failure = 'stillOffline' | 'preferenceError' | 'denied' | 'unavailable' | 'unconfirmed'
 type Summary = { name: string; department?: string; manager: boolean; until?: number; interruptedAt?: number }
-type Device = { id: string; name: string; lastActiveAt: string; current: boolean }
+type Device = { id: string; name: string; system?: string; lastActiveAt: string; current: boolean }
 type Details = Summary & {
   employeeNo: string | null
   email: string | null
@@ -102,6 +105,11 @@ export function EmployeeMenu({ wide, openSettings, settingsShortcut, bridge, t }
   </div>
 }
 
+function deviceTitle(device: Device, t: Props['t']) {
+  const legacy = /^Lify · ([a-f0-9]{8})$/i.exec(device.name)
+  return legacy ? `${t('computer')} · ${legacy[1]}` : device.name
+}
+
 function RevokeButton({ busy, device, select, label }: {
   busy: boolean
   device: Device
@@ -136,14 +144,14 @@ function DeviceSettings({ bridge, t, offline }: Props & { offline: boolean }) {
       <strong>{t('deviceData')}</strong>
       <div className={css.card}>
         <div className={css.row}><small className={css.removal}>{t('clearDescription')}</small>
-          <Button variant="outline" disabled={busy} onClick={clear}>{t('clearDevice')}</Button></div>
+          <Button variant="outline" className={css.clearDevice} disabled={busy} onClick={clear}>{t('clearDevice')}</Button></div>
       </div>
     </>}
   </>
 }
 
 /** @param props - Localized labels and online employee operations.
- * @returns Profile and active device inventory.
+ * @returns Employee profile with browser actions, signed-in devices and local preferences.
  */
 export function EmployeeSection({ bridge, t }: Props & PropsRuntime<'settings.section'>) {
   const { details, summary, error, run, busy } = useEmployee(bridge, 'details')
@@ -162,25 +170,51 @@ export function EmployeeSection({ bridge, t }: Props & PropsRuntime<'settings.se
     {summary?.until !== undefined && <div role="status">{t('offline')} · {t('until')} {new Date(summary.until).toLocaleString()}</div>}
     {!summary && !details && (busy ? t('loading') : <Button variant="outline" onClick={refresh}>{t('refreshDevices')}</Button>)}
     {details && <>
-      <div className={css.row}><strong>{details.name}</strong><div className={css.actions}>
-        <Button variant="outline" disabled={busy} onClick={profile}>{t('profileLink')}</Button>
-        {details.manager && <Button variant="outline" disabled={busy} onClick={admin}>{t('administration')}</Button>}
-      </div></div>
-      <dl className={css.card}>
-        <dt>{t('employeeNo')}</dt><dd>{details.employeeNo ?? t('unassigned')}</dd>
-        <dt>{t('workEmail')}</dt><dd>{details.email ?? t('unassigned')}</dd>
-        <dt>{t('position')}</dt><dd>{details.position ?? t('unassigned')}</dd>
-        <dt>{t('departments')}</dt><dd>{details.departments.length === 0 && t('unassigned')}
-          {details.departments.map((d, i) => <div key={i}>{d.path}{d.isPrimary && <small className={css.tag}>{t('primaryDepartment')}</small>}</div>)}
-        </dd>
-      </dl>
-      <div className={css.row}><strong aria-live="polite">{t('devices')} · {details.devices.length} / {details.limit}</strong>
-        <Button variant="outline" disabled={busy} onClick={refresh}>{t('refreshDevices')}</Button></div>
+      <strong>{details.name}</strong>
+      <div className={css.card}>
+        <dl className={css.profile}>
+          <dt>{t('employeeNo')}</dt><dd>{details.employeeNo ?? t('unassigned')}</dd>
+          <dt>{t('workEmail')}</dt><dd>{details.email ?? t('unassigned')}</dd>
+          <dt>{t('position')}</dt><dd>{details.position ?? t('unassigned')}</dd>
+          <dt>{t('departments')}</dt><dd>{details.departments.length === 0 && t('unassigned')}
+            {details.departments.map((d, i) => <div key={i}>{d.path}{d.isPrimary && <small className={css.tag}>{t('primaryDepartment')}</small>}</div>)}
+          </dd>
+        </dl>
+        <div className={css.profileLinks}>
+          <Button size="sm" disabled={busy} onClick={profile}>
+            {t('profileLink')}<IconRightUpOutlineRegular size={12} />
+          </Button>
+          {details.manager && <Button size="sm" disabled={busy} onClick={admin}>
+            {t('administration')}<IconRightUpOutlineRegular size={12} />
+          </Button>}
+        </div>
+      </div>
+      <div className={css.row}>
+        <div className={css.deviceHeading} aria-live="polite" aria-atomic="true">
+          <strong>{t('devices')}</strong>
+          <span className={css.deviceCount}>{details.devices.length} / {details.limit}</span>
+        </div>
+        <Tooltip label={t('refreshDeviceList')} side="left" portal>
+          <Button size="sm" className={css.refresh} aria-label={t('refreshDeviceList')} disabled={busy} onClick={refresh}>
+            <IconRefreshOutlineRegular size={16} />
+          </Button>
+        </Tooltip>
+      </div>
       <div className={css.card}>
         {details.devices.toSorted((a, b) => Number(b.current) - Number(a.current)).map(device =>
           <div className={css.row} key={device.id}>
-            <div>{device.name}{device.current && <small className={css.tag}>{t('currentDevice')}</small>}
-              <small>{t('lastActive')} · {new Date(device.lastActiveAt).toLocaleString(document.documentElement.lang || undefined)}</small></div>
+            <div className={css.device}>
+              <IconWindowOutlineRegular size={20} aria-hidden="true" />
+              <div>
+                <div className={css.deviceTitle}>
+                  <span>{deviceTitle(device, t)}</span>
+                  {device.current && <small className={css.tag}>{t('currentDevice')}</small>}
+                </div>
+                <small>{device.system && `${device.system} · `}{t('lastActive')} {new Date(device.lastActiveAt).toLocaleString(
+                  document.documentElement.lang || undefined, { dateStyle: 'medium', timeStyle: 'short' },
+                )}</small>
+              </div>
+            </div>
             {!device.current && <RevokeButton busy={busy} device={device} select={setPending} label={t('revokeDevice')} />}
           </div>)}
       </div>
@@ -191,7 +225,7 @@ export function EmployeeSection({ bridge, t }: Props & PropsRuntime<'settings.se
     <DeviceSettings bridge={bridge} t={t} offline={'dshOffline' in globalThis} />
     {pending && <Modal open headless title={t('signOut')} onClose={close} className={dialog.dialog as string}>
       <div className={dialog.content}>
-        <h2 className={dialog.title}>{pending === 'others' ? t('revokeOthers') : t('revokeDevice') + ' · ' + pending.name}</h2>
+        <h2 className={dialog.title}>{pending === 'others' ? t('revokeOthers') : t('revokeDevice') + ' · ' + deviceTitle(pending, t)}</h2>
         <p className={dialog.description}>{t('keepCurrent')}</p>
       </div>
       <div className={dialog.actions}>

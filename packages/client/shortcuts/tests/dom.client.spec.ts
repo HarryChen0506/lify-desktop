@@ -128,7 +128,11 @@ it('detects the client OS and separates Web from the preload marker', () => {
   try {
     html.dataset.platform = 'linux'
     expect(detectEnvironment(document, navigator)).toEqual({ runtime: 'desktop', platform: 'linux' })
+    html.dataset.platform = 'darwin'
+    html.dataset.shortcutRuntime = 'web'
+    expect(detectEnvironment(document, navigator)).toEqual({ runtime: 'web', platform: 'macos' })
   } finally {
+    delete html.dataset.shortcutRuntime
     if (previous === undefined) delete html.dataset.platform
     else html.dataset.platform = previous
   }

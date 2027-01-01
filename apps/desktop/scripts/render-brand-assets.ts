@@ -80,8 +80,9 @@ async function main(): Promise<void> {
     throw new Error('brand assets: resources/icon.svg must contain the gradient and app-glyph group')
   }
   const darkMark = lightMark.replace(gradient, lightTile).replace('#00bfc1', accent)
+  const sidebarLightMark = lightMark.replace(gradient, lightInk).replace('#00bfc1', '#008287')
   const macOutline = '<rect x="1" y="1" width="822" height="822" rx="184" fill="none" stroke="#d7e1e7" stroke-width="2"/>'
-  const mac = svg(edge, edge, definitions + tile(lightMark, 100, 185, lightTile, macOutline))
+  const mac = svg(edge, edge, tile(sidebarLightMark, 100, 185, lightTile, macOutline))
   const windows = svg(edge, edge, tile(`<g id="tray-glyph">${darkMark}</g>`, 32, 180, darkTile))
 
   const badge = (dark: boolean): string => {
@@ -92,7 +93,6 @@ async function main(): Promise<void> {
   const name = (dark: boolean): string => `<g fill="${dark ? darkInk : lightInk}">${wordmark}</g>`
   const lockup = (dark: boolean): string => `${badge(dark)}<g transform="translate(50 4)">${name(dark)}</g>`
   const welcome = svg(112, 40, definitions + adaptiveArtwork(lockup(false), lockup(true)))
-  const sidebarLightMark = lightMark.replace(gradient, lightInk).replace('#00bfc1', '#008287')
   const sidebarDarkMark = darkMark.replace(lightTile, darkInk)
   const sidebarMark = svg(40, 40, adaptiveArtwork(sidebarLightMark, sidebarDarkMark), markViewBox)
 
@@ -110,6 +110,7 @@ async function main(): Promise<void> {
     writePng(new URL('resources/icon-macos.png', desktop), mac),
     writePng(new URL('resources/icon-windows.png', desktop), windows),
     writeFile(TRAY_ICON_PATHS.output, tray),
+    writeFile(new URL('renderer/assets/welcome-mark.svg', desktop), sidebarMark),
     writeFile(new URL('renderer/assets/welcome-brand.svg', desktop), welcome),
     writeFile(new URL('lify-brand-mark.svg', clientBrand), sidebarMark),
     writeFile(new URL('lify-brand-name.svg', clientBrand), svg(62, 35, adaptiveArtwork(name(false), name(true)))),

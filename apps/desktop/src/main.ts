@@ -41,6 +41,7 @@ import { installDesktopFileDrag } from './file-drag.ts'
 import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
 import { DesktopBackendController } from './backend-controller.ts'
+import { macWorkspaceOptions, syncWorkspaceFullscreen } from './workspace-frame.ts'
 import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
 import { readDeviceInfo } from './device-info.ts'
 import { desktopUpdateReadyConfirmation, desktopUpdateWarning, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
@@ -342,20 +343,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
       titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT, color: chromeFallbackFill(),
         symbolColor: nativeTheme.shouldUseDarkColors ? '#f9fafb' : '#0f1115' },
     } : {}),
-    // hiddenInset places traffic lights inside the sidebar; sidebar vibrancy
-    // needs a transparent window background to show through the page.
-    ...(process.platform === 'darwin' ? {
-      titleBarStyle: 'hiddenInset' as const,
-      trafficLightPosition: { x: 16, y: 18 },
-      vibrancy: 'sidebar' as const,
-      // 'active' keeps the vibrancy material stable when the window blurs;
-      // 'followWindow' washes the sidebar out behind an unfocused window.
-      visualEffectState: 'active' as const,
-      backgroundColor: '#00000000',
-      // A click on an inactive window also reaches the page, so one click
-      // both activates the window and performs the clicked action.
-      acceptFirstMouse: true,
-    } : {}),
+    ...macWorkspaceOptions,
     webPreferences: {
       preload,
       nodeIntegration: false,
@@ -379,15 +367,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
     return { action: 'deny' }
   })
   if (process.platform === 'darwin' || process.platform === 'win32' || primary) {
-    // Fullscreen hides native window controls; overlays drop their caption clearance.
-    const sendFullscreen = (): void => {
-      if (!window.isDestroyed()) window.webContents.send(DESKTOP_IPC.windowFullscreen, window.isFullScreen())
-    }
-    window.on('enter-full-screen', sendFullscreen)
-    window.on('leave-full-screen', sendFullscreen)
-    // Reloads and navigations re-register the preload listener; resend the
-    // current state so a fullscreen reload does not fall back to windowed CSS.
-    window.webContents.on('did-finish-load', sendFullscreen)
+    syncWorkspaceFullscreen(window)
   }
   if (process.platform === 'linux' && primary) {
     const sendMaximized = (): void => {
@@ -476,6 +456,12 @@ async function main(): Promise<void> {
   const resources = runtimeResources()
   const paths = resolveDesktopPaths()
   const development = !app.isPackaged
+  if (lify && process.platform === 'darwin') {
+    // Launch Services can retain the previous bundle icon after a rebuild or upgrade.
+    const dockIcon = development ? join(import.meta.dirname, '../resources/icon-macos.png')
+      : join(process.resourcesPath, 'icon.png')
+    app.dock?.setIcon(dockIcon)
+  }
   if (development && process.env.LIFY_WATCH === '1') {
     const root = app.getAppPath()
     const welcome = pathToFileURL(join(root, 'renderer', 'welcome.html')).href

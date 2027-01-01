@@ -107,8 +107,8 @@ export function EnterprisePage({ api }: { api: EnterpriseWelcome }) {
     {panel && view.supportEpoch !== undefined
       ? <EnterpriseSupport key={view.supportEpoch} api={api} epoch={view.supportEpoch} online={phase === 'signedIn'}
         feedback={panel === 'feedback'} close={closePanel} />
-      : <main className="welcome" aria-labelledby="auth-status">
-        <img className="brand" src="assets/welcome-brand.svg" alt={api.messages.welcomeBrand} width="112" height="40" />
+      : <main className="enterprise-welcome" aria-labelledby="auth-status">
+        <img className="brand" src="assets/welcome-mark.svg" alt={api.messages.welcomeBrand} width="64" height="64" />
         <section id="auth-page" className="key-heading enterprise-status" aria-live="polite">
           <h1 id="auth-status">{m[phase]}</h1>
           {detail && <p>{detail}</p>}

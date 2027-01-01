@@ -14,6 +14,7 @@ import { resolveDesktopPaths } from './paths.ts'
 import { connectDesktopWelcome } from './welcome-backend.ts'
 import { writeDesktopLocaleCache } from './locale-cache.ts'
 import { resolveDesktopLocale } from './locale.ts'
+import { macWorkspaceOptions, syncWorkspaceFullscreen } from './workspace-frame.ts'
 import { DESKTOP_IPC, SCHEME } from './ipc.ts'
 import { serveWebDocument, forwardWebRequest } from './web-document.ts'
 import { lifyWorkspace, type LifyWorkspace } from './lify-workspace.ts'
@@ -294,6 +295,7 @@ export function enterpriseWindows(profile: ReturnType<typeof resolveLifyProfile>
     const window = new BrowserWindow({
       ...bounds ?? { width: 1150, height: 780 }, minWidth: 700, minHeight: 500, show: false,
       title: profile.productName, autoHideMenuBar: true,
+      ...macWorkspaceOptions,
       webPreferences: {
         session: value.browser, sandbox: true, nodeIntegration: false, contextIsolation: true,
         preload: join(app.getAppPath(), 'lib', 'preload-welcome.cjs'),
@@ -302,6 +304,7 @@ export function enterpriseWindows(profile: ReturnType<typeof resolveLifyProfile>
           ...(!value.online ? ['--lify-offline'] : [])],
       },
     })
+    if (process.platform === 'darwin') syncWorkspaceFullscreen(window)
     value.windows.add(window)
     window.once('closed', () => {
       value.windows.delete(window)
