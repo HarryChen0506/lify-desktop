@@ -3,7 +3,7 @@ export const employees = {
   engineer: {
     user: {
       userId: 'mock-001', displayName: '林示例', employeeNo: 'E001', email: 'lin@example.invalid',
-      position: '工程师', avatarUrl: null, primaryDepartmentId: 'd1',
+      position: '工程师', avatarUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAH0lEQVR4nGMQriilCmIYNWjUoFGDRg0aNWjUoIE3CACdxkAfGA1+XgAAAABJRU5ErkJggg==', primaryDepartmentId: 'd1',
       departments: [
         { id: 'd1', name: '研发部', path: '技术中心 / 研发部', isPrimary: true },
         { id: 'd2', name: '项目组', path: '项目组', isPrimary: false },

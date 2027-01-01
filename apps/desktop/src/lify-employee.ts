@@ -3,6 +3,8 @@ import { localDeviceLabel } from './lify-device-label.ts'
 import { z } from 'zod'
 
 const text = z.string().trim().min(1)
+const avatar = z.string().max(3_000_000).regex(/^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/]+={0,2}$/i)
+  .nullish().catch(undefined)
 const id = z.string().regex(/^[\w-]{1,128}$/)
 const command = z.union([
   z.enum(['summary', 'details', 'others', 'profile', 'admin']),
@@ -13,7 +15,7 @@ const identity = success.extend({
   data: z.object({
     user: z.object({
       userId: text, displayName: text, employeeNo: text.nullable(), email: text.nullable(), position: text.nullable(),
-      primaryDepartmentId: text.nullable(),
+      avatarUrl: avatar, primaryDepartmentId: text.nullable(),
       departments: z.array(z.object({ id: text, name: text, path: text, isPrimary: z.boolean() })),
     }).refine((user) => {
       const primary = user.departments.filter(d => d.isPrimary)
@@ -80,14 +82,14 @@ export async function employeeCommand(input: unknown, access: Access) {
       const path = typeof action === 'object' ? action.revoke + '/revoke' : 'revoke-others'
       if (!success.safeParse(await request('devices/' + path, new URLSearchParams())).success) return { error }
     }
-    const result = identity.safeParse(await request('me'))
+    const result = identity.safeParse(await request(action === 'summary' ? 'me?include=avatar' : 'me'))
     if (!result.success || result.data.data.user.userId !== access.userId) return { error }
     const { user, permissions } = result.data.data
     const summary = {
       name: user.displayName, department: user.departments.find(d => d.isPrimary)?.name,
       manager: permissions.canManageLify,
     }
-    if (action === 'summary') return { summary }
+    if (action === 'summary') return { summary: { ...summary, avatarUrl: user.avatarUrl ?? null } }
     const list = inventory.safeParse(await request('devices'))
     if (!list.success || !access.valid()) return { error }
     const local = await localDeviceLabel()

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { expect, it, onTestFinished, vi } from 'vitest'
+import { employees } from '../scripts/lify-mock/examples.ts'
 import { startMockPortal } from '../scripts/lify-mock/portal.ts'
 import { verifyLifyPolicy, lifyDevice } from '../src/lify-policy.ts'
 import { installLifyAccount } from '../src/lify-account.ts'
@@ -704,7 +705,9 @@ it('keeps tickets, device credentials and employee IDs out of workspace replies'
   const owner = f.workspaceOwner()!
   const window = new AbortController()
   const run = (action: unknown) => f.employee(action, window.signal, owner)
-  expect(await run('summary')).toEqual({ summary: { name: '林示例', department: '研发部', manager: false } })
+  expect(await run('summary')).toEqual({ summary: {
+    name: '林示例', department: '研发部', manager: false, avatarUrl: employees.engineer.user.avatarUrl,
+  } })
   expect(await run('admin')).toEqual({ error: 'denied' })
   expect(await run({ revoke: '../revoke' })).toEqual({ error: 'denied' })
   expect(f.opened).toHaveLength(1)
@@ -712,6 +715,7 @@ it('keeps tickets, device credentials and employee IDs out of workspace replies'
   expect(new URL(f.opened.at(-1)!).pathname).toBe('/api/lify/portal/visit')
   const details = await run('details')
   expect(details).toMatchObject({ details: { employeeNo: 'E001', limit: 5 } })
+  expect(details).not.toHaveProperty('details.avatarUrl')
   expect(JSON.stringify(details)).not.toMatch(/mock-001|userId|deviceId|ticket|token|refresh/i)
   expect(await f.employee('profile', window.signal, 'mock-002')).toEqual({ error: 'unavailable' })
   f.controls.unavailable = true

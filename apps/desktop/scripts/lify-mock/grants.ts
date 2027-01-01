@@ -324,7 +324,11 @@ export class MockGrants {
     }
     if (form) return failure(404, 'NOT_FOUND')
     switch (path) {
-      case '/api/lify/auth/me': return success(profile)
+      case '/api/lify/auth/me': {
+        if (url.searchParams.get('include') === 'avatar') return success(profile)
+        const { avatarUrl: _avatarUrl, ...user } = profile.user
+        return success({ ...profile, user })
+      }
       case '/api/lify/client/config': return this.signed({
         ...config, models: this.models(session.employee), defaultModel: this.controls.noModels ? null : config.defaultModel,
         ...(this.controls.search ? { searchURL: url.origin + '/searxng/search' } : {}),

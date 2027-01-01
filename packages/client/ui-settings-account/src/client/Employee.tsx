@@ -11,7 +11,7 @@ import dialog from './SignInDialog.module.css'
 import css from './Employee.module.css'
 
 type Failure = 'stillOffline' | 'preferenceError' | 'denied' | 'unavailable' | 'unconfirmed'
-type Summary = { name: string; department?: string; manager: boolean; until?: number; interruptedAt?: number }
+type Summary = { name: string; avatarUrl?: string | null; department?: string; manager: boolean; until?: number; interruptedAt?: number }
 type Device = { id: string; name: string; system?: string; lastActiveAt: string; current: boolean }
 type Details = Summary & {
   employeeNo: string | null
@@ -65,6 +65,15 @@ function useEmployee(bridge: EmployeeBridge, read: 'summary' | 'details' | 'pref
   return { ...result, busy, run, dismiss }
 }
 
+function EmployeeAvatar({ url }: { url: string | null | undefined }) {
+  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
+  return <span className={menu.avatar} aria-hidden="true">
+    {status !== 'ready' && <IconUserOutlineRegular size={14} />}
+    {url && status !== 'failed' && <img className={css.avatarImage} src={url} alt="" hidden={status === 'loading'}
+      onLoad={() => { setStatus('ready') }} onError={() => { setStatus('failed') }} />}
+  </span>
+}
+
 /** @param props - Sidebar navigation and the current employee bridge.
  * @returns Work account launcher.
  */
@@ -90,7 +99,7 @@ export function EmployeeMenu({ wide, openSettings, settingsShortcut, bridge, t }
     <Menu open={open} side="top" portal autoFocus className={menu.anchor} onClose={close} onSelect={select}
       anchor={<button ref={trigger} type="button" className={menu.trigger} data-collapsed={!wide} data-signed-out="false"
         aria-label={t('menu')} aria-haspopup="menu" aria-expanded={open} onClick={() => { setOpen(value => !value) }}>
-        <span className={menu.avatar}>{(summary && Array.from(summary.name)[0]) ?? <IconUserOutlineRegular size={14} />}</span>
+        <EmployeeAvatar key={summary?.avatarUrl} url={summary?.avatarUrl} />
         {wide && <span className={css.identity}>{summary?.name ?? t('enterprise')}
           {summary && <small>{summary.department ?? t('unassigned')}</small>}</span>}
       </button>}

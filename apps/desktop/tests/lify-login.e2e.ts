@@ -96,6 +96,9 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     const workspace = await onlineWindow()
     expect(await workspace.locator('html').getAttribute('data-platform')).toBe('darwin')
     const en = language === 'en'
+    const photo = workspace.getByRole('button', { name: en ? 'Account menu' : '账号菜单' }).locator('img')
+    await photo.waitFor({ state: 'visible' })
+    expect(await photo.evaluate(image => image instanceof HTMLImageElement && image.naturalWidth)).toBe(24)
     const accountVisible = () => app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows().toSorted((a, b) => a.id - b.id)[0]?.isVisible())
     async function signOut(window: typeof workspace) {
@@ -333,6 +336,11 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
         return onlineWindow()
       }
       const second = await switchTo(other, 'manager')
+      const managerMenu = second.getByRole('button', { name: '账号菜单' })
+      await managerMenu.getByText('陈示例', { exact: false }).waitFor()
+      await managerMenu.locator('svg').waitFor({ state: 'visible' })
+      expect(await managerMenu.getByText('陈', { exact: true }).count()).toBe(0)
+      expect(await managerMenu.locator('img').count()).toBe(0)
       const editor = second.locator('[contenteditable=true]:visible').first()
       await editor.fill('Lify search demo')
       await editor.press('Enter')
