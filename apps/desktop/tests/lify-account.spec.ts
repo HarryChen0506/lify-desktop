@@ -8,6 +8,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { startMockPortal } from '../scripts/lify-mock/portal.ts'
 import { verifyLifyPolicy, lifyDevice } from '../src/lify-policy.ts'
 import { installLifyAccount } from '../src/lify-account.ts'
+import * as deviceLabel from '../src/lify-device-label.ts'
 import { createLifyVault, type LifyRecovery, type LifyVault } from '../src/lify-vault.ts'
 import { resolveLifyProfile } from '../src/lify-profile.ts'
 import type { EnterpriseView } from '../src/welcome-api.ts'
@@ -410,12 +411,27 @@ it('does not extend the rolling deadline through background token rotation', asy
 it('extends the server deadline for online use but never beyond ninety days', async () => {
   const at = clock()
   const f = await fixture()
+  const local = vi.spyOn(deviceLabel, 'localDeviceLabel').mockResolvedValue({ name: 'MacBook Air · Apple M4', system: 'macOS 15.6.1' })
+  onTestFinished(() => { local.mockRestore() })
+  const activityBodies: string[] = []
+  const originalFetch = globalThis.fetch
+  const observedFetch = vi.spyOn(globalThis, 'fetch').mockImplementation((input, options) => {
+    if (typeof input === 'string' && input.endsWith('/auth/activity')) activityBodies.push(String(options?.body))
+    return originalFetch(input, options)
+  })
+  onTestFinished(() => { observedFetch.mockRestore() })
   await f.login()
   for (const days of [29, 58, 87, 89]) {
+    if (days === 89) local.mockRejectedValueOnce(new Error('Device description unavailable'))
     at(days)
     await f.activity()
     expect(await f.enterprise('read')).toMatchObject({ phase: 'signedIn' })
   }
+  expect(activityBodies).toHaveLength(4)
+  for (const body of activityBodies.slice(0, 3)) {
+    expect(Object.fromEntries(new URLSearchParams(body))).toEqual({ deviceName: 'MacBook Air · Apple M4', deviceSystem: 'macOS 15.6.1' })
+  }
+  expect(activityBodies[3]).toBe('')
   at(90)
   await f.ensureAccess()
   expect(await f.enterprise('read')).toMatchObject({ phase: 'error', reason: 'invalid' })

@@ -37,7 +37,7 @@
 | `GET /auth/devices` | 仅本人设备，含当前设备标记、最近活跃时间、有效状态及上限。 |
 | `POST /auth/devices/:id/revoke`、`POST /auth/devices/revoke-others` | 校验归属，分别退出本人指定设备、当前设备以外的全部设备。 |
 | `POST /auth/portal-link` | 为允许的目标页申请短期一次性访问标识，绑定目标账号。需浏览器另行登录并匹配，标识不能建立登录态。 |
-| `POST /auth/activity` | 员工在线操作续期，后台检查不续期。 |
+| `POST /auth/activity` | 员工在线操作续期，后台检查不续期。桌面将「登录设备」中当前设备的本地描述随表单发送，字段为 `deviceName` 和 `deviceSystem`，各不超过 128 字符，Portal 将其记入当前会话供管理后台展示。 |
 | `GET /client/model-status` | 仅返回获准模型 ID，不签发调用票据。 |
 | `POST /auth/model-grant` | 用访问令牌和表单 model 领取限时一次性票据。 |
 | `POST /v1/chat/completions` | 使用上述票据请求同一模型，按 SSE 返回文本或工具调用分片。 |

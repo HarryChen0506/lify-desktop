@@ -3,6 +3,7 @@ import { lifyCallbackPage } from './lify-callback.ts'
 import type { DesktopLocale } from './locale.ts'
 import { createSupport } from './lify-support.ts'
 import { employeeCommand } from './lify-employee.ts'
+import { localDeviceLabel } from './lify-device-label.ts'
 import { Context } from '@deepseek-ai/cordis'
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
@@ -459,9 +460,18 @@ export async function installLifyAccount(profile: Profile, shell: Shell) {
 
   async function send(value: Session, path: 'revoke' | 'activity') {
     if (!target) return false
+    const body = new URLSearchParams()
     try {
+      if (path === 'activity') {
+        const label = await localDeviceLabel().catch(() => undefined)
+        if (value !== session || !signedIn()) return false
+        for (const [field, text] of [['deviceName', label?.name], ['deviceSystem', label?.system]] as const) {
+          const display = text?.trim()
+          if (display && display.length <= 128) body.set(field, display)
+        }
+      }
       const response = await fetch(target.base + '/auth/' + path, {
-        method: 'POST', headers: { Authorization: 'Bearer ' + value.access }, body: new URLSearchParams(),
+        method: 'POST', headers: { Authorization: 'Bearer ' + value.access }, body,
         credentials: 'omit', redirect: 'error', signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(15_000)]),
       })
       if (!response.ok) {
