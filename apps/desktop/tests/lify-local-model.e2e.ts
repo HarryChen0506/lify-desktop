@@ -2,13 +2,11 @@
 import { Context } from '@deepseek-ai/cordis'
 import { JsonlSessionPersistence } from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { execFileSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { lstatSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { chromium, request } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { z } from 'zod'
-import { report } from '../src/lify-support-api.ts'
 import { resolveLifyProfile } from '../src/lify-profile.ts'
 import { lifyWorkspace } from '../src/lify-workspace.ts'
 import { setup } from './lify-local-launch.ts'
@@ -237,29 +235,23 @@ it.skipIf(!run)('streams through the retained gateway and checks search and diag
   await settled(0)
   async function diagnose(search: 'ok' | 'missing' | 'failed') {
     const previous = state()
-    const output = join(dir, 'desktop', randomUUID() + '.json')
-    await app.evaluate(({ dialog }, options) => {
-      if (options.failed) process.env.LOCAL_SEARCH_DOWN = '1'
+    await app.evaluate((_, failed) => {
+      if (failed) process.env.LOCAL_SEARCH_DOWN = '1'
       else delete process.env.LOCAL_SEARCH_DOWN
-      dialog.showSaveDialog = async () => ({ canceled: false, filePath: options.output })
-    }, { output, failed: search === 'failed' })
+    }, search === 'failed')
     try {
       await workspace.getByRole('button', { name: 'Account menu' }).press('Enter')
       await workspace.getByRole('menuitem', { name: 'Feedback' }).press('Enter')
-      await page.getByRole('button', { name: /About Lify/ }).click()
-      await page.getByRole('button', { name: /Check connection|Check again/ }).click()
-      await page.getByRole('button', { name: 'Export diagnostics' }).click()
-      await page.getByText('Diagnostics exported.').waitFor()
-      const raw = readFileSync(output, 'utf8')
+      await page.getByText('View diagnostic results').click()
+      const raw = await page.locator('.support-results').innerText()
       expect(/127\.0\.0\.1|joint\d|示例|sample|Joint reply|Bearer|\/Users\/|\/private\//i.test(raw)).toBe(false)
-      const data = report.parse(JSON.parse(raw))
-      expect(data.checks).toEqual({
-        portal: 'ok', authorization: 'ok', gateway: 'ok', models: 'ok', search, directory: 'ok', storage: 'ok', loopback: 'ok',
-      })
+      const status = { ok: 'Ready', missing: 'Not configured', failed: 'Check failed' }
+      expect(await page.locator('.support-results dl div').filter({ hasText: 'Internal search' }).locator('dd').innerText()).toBe(status[search])
       expect(state()).toEqual({ ...previous, probes: previous.probes + Number(search === 'ok') })
-      await page.getByRole('button', { name: 'Close' }).click()
+      await app.evaluate(({ BrowserWindow }) => {
+        BrowserWindow.getAllWindows().find(window => window.webContents.getURL().endsWith('/welcome.html'))?.close()
+      })
     } finally {
-      rmSync(output, { force: true })
       await app.evaluate(() => { delete process.env.LOCAL_SEARCH_DOWN })
     }
   }

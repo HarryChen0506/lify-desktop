@@ -16,6 +16,9 @@ body {
   --dsw-alias-label-caption: #adb2b8;
   /* The shared Toast rounds its corners with this token; the value is the Client theme's. */
   --dsw-radius-lg: 16px;
+  --dsw-radius-sm: 8px;
+  --dsw-alias-tooltip-bg: var(--dsw-alias-label-primary);
+  --dsw-alias-tooltip-label: var(--dsw-alias-label-primary-inverted);
   --welcome-tint: var(--dsw-desktop-window-tint);
   --ds-transition-duration: 0.2s;
   --ds-transition-duration-slow: 0.3s;
@@ -378,7 +381,7 @@ body:has([data-window-controls]) {
 }
 
 .lify-about,
-.lify-support header button {
+.support-close {
   color: var(--dsw-alias-label-secondary);
   background: transparent;
   border: 0;
@@ -393,46 +396,78 @@ body:has([data-window-controls]) {
 }
 
 .lify-about:hover,
-.lify-support header button:hover {
+.support-close:hover:not(:disabled) {
   text-decoration: underline;
 }
 
 .lify-support {
   display: flex;
+  min-height: 0;
   flex-direction: column;
-  gap: 14px;
-  padding: 18px 36px 24px;
-  overflow: auto;
+  flex: 1;
+  --support-inset: clamp(8px, 5vw, 32px);
   font: 14px/1.45 var(--dsw-font-family);
 }
 
 .lify-support header,
-.lify-support dl div {
+.support-results dl div {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12px;
+}
+
+.lify-support > header {
+  flex: none;
+  padding: 16px var(--support-inset) 12px;
+}
+
+.support-content {
+  display: grid;
+  min-height: 0;
+  align-content: start;
+  gap: 16px;
+  overflow: auto;
+  padding: 4px var(--support-inset) 24px;
+}
+
+.lify-support .support-submit {
+  width: auto;
+}
+
+.support-submit button {
+  min-width: 108px;
+  padding-inline: 18px;
+}
+
+.support-submit button:disabled {
+  opacity: 1;
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 65%, var(--dsw-alias-button-elevated-fill));
 }
 
 .lify-support h1 {
   margin: 0;
   font-size: 22px;
+  font-weight: 500;
 }
 
-.lify-support p,
-.lify-support dl {
+.lify-support :is(p, dl) {
   margin: 0;
   user-select: text;
   color: var(--dsw-alias-label-secondary);
 }
 
-.lify-support dl div {
-  padding: 8px 0;
-  border-bottom: 1px solid var(--dsw-alias-border-l2);
+.lify-support form,
+.support-field,
+.support-card,
+.support-results {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
 }
 
-.lify-support dd[data-state="failed"] {
-  font-weight: 600;
-  color: var(--dsw-alias-label-primary);
+.lify-support form {
+  gap: 16px;
 }
 
 .lify-support label:not(.lify-clear) {
@@ -441,32 +476,225 @@ body:has([data-window-controls]) {
   font-weight: 500;
 }
 
-.lify-support :is(textarea, select, input:not([type="checkbox"]), button:not(header button, .actions button)) {
+.lify-support :is(textarea, select) {
+  width: 100%;
   font: inherit;
+  font-weight: 400;
   padding: 8px 10px;
-  border-radius: 8px;
   border: 1px solid var(--dsw-alias-border-l4);
+  border-radius: 8px;
   color: inherit;
   background: var(--dsw-alias-button-elevated-fill);
   resize: none;
-  overflow-wrap: anywhere;
 }
 
-.lify-support .actions {
-  width: 100%;
-  flex-direction: row;
-  gap: 10px;
+.lify-support textarea::placeholder {
+  color: var(--dsw-alias-label-secondary);
 }
 
-.lify-support .actions button {
-  flex: 1;
-  padding-inline: 8px;
+.support-card {
+  padding: 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dsw-alias-button-elevated-fill) 60%, transparent);
+}
+
+.support-card h2,
+.support-field h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font: inherit;
+  font-weight: 500;
+}
+
+.support-card h2 span,
+.support-field h2 span,
+.support-file small {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  font-weight: 400;
 }
 
 .support-file {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.support-drop,
+.support-file-selected {
   display: flex;
-  align-items: center;
+  min-width: 0;
   gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l4);
+  border-radius: 10px;
+  background: var(--dsw-alias-button-elevated-fill);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.support-drop {
+  border-style: dashed;
+  cursor: pointer;
+}
+
+.support-drop:hover:not(:disabled) {
+  background: var(--dsw-alias-button-floating-hover);
+  border-color: var(--dsw-alias-label-secondary);
+}
+
+.support-drop:focus-visible {
+  outline: 2px solid var(--dsw-alias-label-primary);
+  outline-offset: 2px;
+}
+
+.support-drop:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.support-add {
+  display: grid;
+  place-content: center;
+  flex: 0 0 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--dsw-alias-button-floating-hover);
+  font-size: 22px;
+}
+
+.support-file-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.support-file-selected {
+  justify-content: space-between;
+}
+
+.support-file-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.support-remove {
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  place-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+
+.support-remove svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.support-remove:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-floating-hover);
+}
+
+.support-remove:focus-visible {
+  outline: 2px solid var(--dsw-alias-label-primary);
+  outline-offset: 2px;
+}
+
+.support-remove:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.support-file :is(strong, small) {
+  display: block;
+}
+
+.support-file strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.lify-support .support-actions {
+  grid-area: auto;
+  width: auto;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lify-support .support-actions button {
+  height: auto;
+  min-height: 32px;
+  max-width: 100%;
+  padding: 4px 10px;
+  text-align: center;
+}
+
+.support-diagnostics-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.support-diagnostics-status,
+.support-privacy {
   color: var(--dsw-alias-label-secondary);
   font-size: 13px;
+}
+
+.support-diagnostics-status[data-attention] {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.support-results dl div {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+
+.support-results dd {
+  margin: 0;
+  text-align: end;
+}
+
+.support-results dd[data-state="failed"] {
+  font-weight: 500;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.lify-support [role="alert"],
+.lify-support .support-diagnostics-status[data-error] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.support-card summary {
+  cursor: pointer;
+}
+
+.support-card details[open] > :not(summary) {
+  margin-top: 8px;
+}
+
+.support-receipt strong {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }

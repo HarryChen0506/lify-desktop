@@ -235,7 +235,7 @@ The employee Host lists the signed model catalog and defaults to an internal mod
 
 The enterprise account menu opens settings, profile or feedback and supports direct sign-out. The main process checks window ownership and the online session for each supported action. Device rows use session IDs. The main process sends browser tickets directly to the same issuer.
 
-Feedback is sent to the employee’s Portal only on submission. The form accepts a screenshot and an optional request ID. About Lify runs manual checks without inference or search queries. The report includes build and platform details and check outcomes. Export it to a new JSON file or explicitly attach it to feedback. The app does not upload logs.
+On submission, Desktop sends feedback text, selected files, build information and an automatically collected diagnostic report to the employee’s Portal. The Portal associates the feedback with the signed-in employee and returns a reference. The form accepts up to five images or videos with a combined limit of 50 MiB. Employees can review or rerun the check. About Lify offers a manual check and JSON export. Reports contain build and platform details and check outcomes. The check runs without inference or search queries. Feedback excludes runtime logs.
 
 The following onboarding flow applies to development without enterprise login. The API-key input starts empty and uses `autocomplete="new-password"` to ask Chromium not to autofill saved login passwords.
 

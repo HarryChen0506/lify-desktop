@@ -138,7 +138,7 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
   const fields = await browser.locator('form').evaluate(form => form instanceof HTMLFormElement ? Array.from(new FormData(form).keys()) : [])
   expect(fields.sort()).toEqual(['replacement', 'request', 'userId'])
   await approve.click()
-  await browser.getByText(/Return to Lify/).waitFor()
+  await browser.getByRole('heading', { name: /Check your sign.in status in Lify/ }).waitFor()
   async function onlineWindow() {
     await expect.poll(() => app.windows().some(w => w.url().startsWith('dsh-app:')), { timeout: 25_000 }).toBe(true)
     const window = app.windows().find(w => w.url().startsWith('dsh-app:'))!
@@ -209,7 +209,7 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
   const calls = (await state()).usage.map(({ model, source, status, code }) => ({ model, source, status, ...(code && { code }) }))
   expect(calls).toEqual(JSON.parse(readFileSync(join(import.meta.dirname, 'expected/lify-model-calls.json'), 'utf8')))
 
-  async function menu(name: string) {
+  async function menu(name: string | RegExp) {
     await workspace.getByRole('button', { name: 'Account menu' }).press('Enter')
     await workspace.getByRole('menuitem', { name }).press('Enter')
   }
@@ -226,78 +226,52 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
   await menu('Feedback')
   const details = page.getByRole('textbox', { name: 'Feedback details' })
   await details.fill('Synthetic feedback')
-  await page.getByRole('button', { name: /About Lify/ }).click()
-  await page.getByRole('button', { name: 'Check connection' }).click()
-  const output = join(home, 'report.json')
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showSaveDialog = async () => ({ canceled: false, filePath })
-  }, output)
-  await page.getByRole('button', { name: 'Export diagnostics' }).click()
-  await page.getByText('Diagnostics exported.').waitFor()
-  const report = readFileSync(output, 'utf8')
-  expect(report).not.toMatch(/127\.0\.0\.1|joint0|林示例|Synthetic feedback|Joint reply/)
-  expect(JSON.parse(report)).toMatchObject({ checks: {
-    portal: 'ok', authorization: 'ok', gateway: 'ok', storage: 'ok', search: 'missing',
-  } })
+  await page.getByText('View diagnostic results').click()
+  expect(await page.locator('.support-results dl').innerText()).toContain('Company portal')
   expect(await state()).toMatchObject({ grants: 0, searches: 0, calls: calls.map(call => call.source) })
-  await page.getByRole('button', { name: 'Feedback' }).click()
-  const attach = page.getByRole('checkbox', { name: /redacted diagnostics/ })
   const submit = page.getByRole('button', { name: 'Submit feedback' })
-  const reference = page.getByRole('textbox', { name: /Request ID/ })
   const picker = page.locator('input[type=file]')
-  const remove = page.getByRole('button', { name: /Remove screenshot/ })
+  const remove = page.locator('.support-file-selected').getByRole('button', { name: /Remove/ })
   const back = page.getByRole('button', { name: 'Close' })
+  const closeFeedback = () => app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows().find(window => window.webContents.getURL().endsWith('/welcome.html'))?.close()
+  })
   const image = { name: 'demo.png', mimeType: 'image/png',
     buffer: await page.getByRole('heading', { name: 'Feedback' }).screenshot() }
-  const problem = randomUUID()
+  let combinedId = ''
   const receipts = new Set<string>()
-  for (const files of [[], ['screenshot'], ['diagnostics'], ['diagnostics', 'screenshot']]) {
+  for (const files of [['diagnostics'], ['diagnostics', 'media'], ['diagnostics'], ['diagnostics', 'media']]) {
     if (receipts.size) {
       await menu('Feedback')
       await details.waitFor()
       expect(await details.inputValue()).toBe('')
-      expect(await reference.inputValue()).toBe('')
+      expect(await page.getByRole('textbox', { name: /Request ID/ }).count()).toBe(0)
       expect(await remove.count()).toBe(0)
       await details.fill('Synthetic feedback ' + files.join(' '))
     }
-    expect(await attach.isChecked()).toBe(false)
-    if (files.includes('diagnostics')) {
-      await page.getByRole('button', { name: /About Lify/ }).click()
-      await page.getByRole('button', { name: 'Check connection' }).click()
-      await page.getByRole('button', { name: 'Check again' }).waitFor()
-      await page.getByRole('button', { name: 'Feedback' }).click()
-      await attach.check()
-      await page.getByRole('button', { name: /About Lify/ }).click()
-      await page.getByRole('button', { name: 'Check again' }).click()
-      await page.getByRole('button', { name: 'Feedback' }).click()
-      expect(await attach.isChecked()).toBe(false)
-      await attach.check()
-    }
+    await page.getByText('View diagnostic results').waitFor()
     await picker.setInputFiles(image)
-    if (!files.includes('screenshot')) await remove.click()
-    if (files.length === 2) await reference.fill(problem)
+    if (!files.includes('media')) await remove.click()
     await submit.click()
     const id = z.uuid().parse(await page.getByRole('status').filter({ hasText: 'Submitted with reference' })
       .locator('strong').textContent())
     receipts.add(id)
+    if (files.length === 2) combinedId = id
     const result = await feedback()
     expect(result.posts).toBe(receipts.size)
     expect(result.entries).toHaveLength(receipts.size)
     expect(result.entries.find(entry => entry.id === id)).toMatchObject({
-      attachments: files, requestId: files.length === 2 ? problem : null, status: 'pending', revision: 1,
-      environment: 'dev', platform: process.platform, arch: process.arch, version: z.object({ version: z.string() }).parse(JSON.parse(report)).version,
+      attachments: files, requestId: null, status: 'pending', revision: 1,
+      environment: 'dev', platform: process.platform, arch: process.arch, version: expect.any(String),
     })
-    await back.click()
+    await closeFeedback()
   }
-  const combined = (await feedback()).entries.find(entry => entry.requestId === problem)!
   await menu('Feedback')
   await details.fill('Synthetic feedback uncertain')
-  await picker.setInputFiles({ ...image, buffer: Buffer.from('invalid') })
-  await submit.click()
-  await page.getByText(/Check the request ID/).waitFor()
+  await picker.setInputFiles({ name: 'notes.pdf', mimeType: 'application/pdf', buffer: Buffer.from('invalid') })
+  await page.getByRole('alert').getByText('Choose image or video files').waitFor()
   expect(await details.inputValue()).toBe('Synthetic feedback uncertain')
   expect((await feedback()).posts).toBe(4)
-  await remove.click()
   await picker.setInputFiles(image)
   for (const [index, fault] of ['rejectFeedback', 'failFeedback', 'loseReceipt'].entries()) {
     expect(await request(fault)).toBe(true)
@@ -310,11 +284,11 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
     expect(result.posts).toBe(5 + index)
     expect(result.entries).toHaveLength(fault === 'loseReceipt' ? 5 : 4)
   }
-  await back.click()
+  await closeFeedback()
   const uncertain = (await feedback()).entries.find(entry => !receipts.has(entry.id))!
-  expect(uncertain.attachments).toEqual(['screenshot'])
-  await reviewFeedback(chrome, browser, origin, password, combined.id, problem, uncertain.id, request)
-  expect((await feedback()).entries.find(entry => entry.id === combined.id)).toMatchObject({ status: 'closed', revision: 6 })
+  expect(uncertain.attachments).toEqual(['diagnostics', 'media'])
+  await reviewFeedback(chrome, browser, origin, password, combinedId, uncertain.id, request)
+  expect((await feedback()).entries.find(entry => entry.id === combinedId)).toMatchObject({ status: 'closed', revision: 6 })
   expect(await state()).toEqual(baseline)
   await workspace.bringToFront()
   await menu('Settings')
@@ -366,20 +340,17 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
   const afterSearch = await state()
   await second.getByRole('button', { name: 'Account menu' }).press('Enter')
   await second.getByRole('menuitem', { name: 'Feedback' }).press('Enter')
-  await page.getByRole('button', { name: /About Lify/ }).click()
-  for (const [action, label, search] of [
-    ['degradeSearch', 'Check connection', 'failed'], ['restoreSearch', 'Check again', 'ok'],
-  ] as const) {
+  await page.getByText('View diagnostic results').click()
+  const searchResult = page.locator('.support-results dl div').filter({ hasText: 'Internal search' }).locator('dd')
+  for (const [action, stateLabel] of [['degradeSearch', 'Check failed'], ['restoreSearch', 'Ready']] as const) {
     const probes = z.number().parse(await request(action))
-    rmSync(output, { force: true })
-    await page.getByRole('button', { name: label }).click()
-    await page.getByRole('button', { name: 'Export diagnostics' }).click()
+    await page.getByRole('button', { name: 'Check again' }).click()
+    await expect.poll(() => searchResult.innerText()).toBe(stateLabel)
+    expect(await page.locator('.support-card details').getAttribute('open')).toBe('')
     await expect.poll(() => request('probes')).toBe(probes + 1)
-    await page.getByText('Diagnostics exported.').waitFor()
-    expect(JSON.parse(readFileSync(output, 'utf8'))).toMatchObject({ checks: { search } })
     expect(await state()).toEqual(afterSearch)
   }
-  await back.click()
+  await closeFeedback()
   await switchAccount(second)
   await browser.getByText('切换账号').click()
   await login('joint0', nextPassword)
@@ -432,7 +403,7 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
 })
 
 async function reviewFeedback(chrome: Browser, employee: Page, origin: string, password: string, id: string,
-  problem: string, uncertain: string, request: (action: string) => Promise<unknown>) {
+  uncertain: string, request: (action: string) => Promise<unknown>) {
   const list = origin + '/api/lify/admin/feedback'
   const detail = list + '/' + id
   async function session(account: string) {
@@ -446,7 +417,7 @@ async function reviewFeedback(chrome: Browser, employee: Page, origin: string, p
     return tab
   }
   async function denied(tab: Page) {
-    for (const url of [list, detail, detail + '/diagnostics', detail + '/screenshot']) {
+    for (const url of [list, detail, detail + '/diagnostics', detail + '/media/0']) {
       expect((await tab.request.get(url)).status()).toBe(403)
     }
     expect((await tab.request.post(detail + '/actions', {
@@ -461,43 +432,40 @@ async function reviewFeedback(chrome: Browser, employee: Page, origin: string, p
   const platform = await session('joint4')
   const lookup = await platform.request.get(list + '?reference=' + uncertain)
   expect(await lookup.json()).toMatchObject({ data: { total: 1, items: [{ id: uncertain, excerpt: 'Synthetic feedback uncertain' }] } })
-  await manager.goto(origin + '/lify-admin')
-  await manager.getByRole('button', { name: 'English' }).click()
-  await manager.getByRole('tab', { name: 'Feedback' }).click()
-  await manager.getByPlaceholder('Feedback or request ID').fill(problem)
+  await manager.goto(origin + '/lify-admin?section=feedback')
+  await manager.getByPlaceholder('反馈编号或请求编号').fill(id)
   const filtered = manager.waitForResponse((response) => {
     const url = new URL(response.url())
-    return url.origin + url.pathname === list && url.searchParams.get('reference') === problem
+    return url.origin + url.pathname === list && url.searchParams.get('reference') === id
   })
-  await manager.getByRole('button', { name: 'Filter' }).click()
+  await manager.getByRole('button', { name: /筛\s*选/ }).click()
   expect((await filtered).status()).toBe(200)
-  const buttons = manager.getByRole('button', { name: 'Details' })
+  const buttons = manager.getByRole('button', { name: /详\s*情/ })
   await expect.poll(() => buttons.count()).toBe(1)
   await manager.getByText(id, { exact: true }).first().waitFor()
   const opened = manager.waitForResponse(detail)
   await buttons.click()
   expect((await opened).status()).toBe(200)
   const drawer = manager.getByRole('dialog')
-  await drawer.getByText('Synthetic feedback diagnostics screenshot').waitFor()
+  await drawer.getByText('Synthetic feedback diagnostics media').waitFor()
   await drawer.getByText('joint0@example.invalid').waitFor()
   expect(await request('feedbackAudit')).toEqual([])
-  for (const kind of ['Screenshot', 'Diagnostics']) {
-    const loaded = manager.waitForResponse(detail + '/' + kind.toLowerCase())
-    await drawer.getByRole('button', { name: kind }).click()
-    const response = await loaded
-    expect(response.status()).toBe(200)
-    expect(response.headers()['cache-control']).toContain('no-store')
-    if (kind === 'Screenshot') {
-      const image = drawer.getByRole('img', { name: kind })
-      await expect.poll(() => image.evaluate(node => node instanceof HTMLImageElement && node.naturalWidth > 0)).toBe(true)
-    } else {
-      await drawer.getByText('Loopback').waitFor()
-      expect(JSON.stringify(await response.json())).not.toMatch(/127\.0\.0\.1|joint0|Synthetic feedback|Joint reply|Bearer|\/Users\//)
-    }
-  }
-  await drawer.getByPlaceholder(/Internal note/).fill('Internal update')
+  const loadedMedia = manager.waitForResponse(detail + '/media/0')
+  const downloading = manager.waitForEvent('download')
+  await drawer.getByRole('button', { name: '下载附件' }).click()
+  expect((await downloading).suggestedFilename()).toBe('demo.png')
+  const mediaResponse = await loadedMedia
+  expect(mediaResponse.status()).toBe(200)
+  expect(mediaResponse.headers()['cache-control']).toContain('no-store')
+  const loadedDiagnostics = manager.waitForResponse(detail + '/diagnostics')
+  await drawer.getByRole('button', { name: /^诊\s*断$/ }).click()
+  const diagnosticsResponse = await loadedDiagnostics
+  expect(diagnosticsResponse.status()).toBe(200)
+  expect(diagnosticsResponse.headers()['cache-control']).toContain('no-store')
+  await drawer.getByText('回环监听').waitFor()
+  await drawer.getByPlaceholder(/内部备注/).fill('Internal update')
   const saved = manager.waitForResponse(detail + '/actions')
-  await drawer.getByRole('button', { name: 'Save update' }).click()
+  await drawer.getByRole('button', { name: '保存处理' }).click()
   const receipt = await saved
   expect(receipt.status()).toBe(200)
   expect(await receipt.json()).toMatchObject({ data: { revision: 2 } })

@@ -593,6 +593,7 @@ async function main(): Promise<void> {
         const view = await account.enterprise('read')
         if (unavailable() || leaving || !welcome || welcome.isDestroyed()) return
         if (view.phase !== (feedback ? 'signedIn' : 'offline')) return
+        if (!welcome.isVisible()) account.support.reset()
         welcome.webContents.send(WELCOME_IPC.enterpriseState, { ...presentation(view), feedback })
         focus()
       },
@@ -629,10 +630,6 @@ async function main(): Promise<void> {
           if (unavailable() || leaving || deciding) return { status: 'denied' }
           return account.support.run(input, {
             storage: async () => supported && await safeStorage.isAsyncEncryptionAvailable(),
-            png(data) {
-              const image = nativeImage.createFromBuffer(data)
-              if (!image.isEmpty()) return image.toPNG()
-            },
             async save(signal, data) {
               if (!welcome || welcome.isDestroyed()) return false
               const result = await dialog.showSaveDialog(welcome, {
@@ -701,7 +698,7 @@ async function main(): Promise<void> {
     powerMonitor.on('resume', resume)
     welcome.on('close', (event) => {
       if (closing) return
-      if (deciding || sleeping) { event.preventDefault(); return }
+      if (deciding || sleeping || account.support.submitting()) { event.preventDefault(); return }
       if (mode === undefined) return
       event.preventDefault()
       welcome.hide()

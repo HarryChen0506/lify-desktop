@@ -23,19 +23,25 @@ async function handle(request: IncomingMessage, response: ServerResponse, origin
   if (url.pathname === '/healthz' && grants.controls.search && request.method === 'GET') {
     return response.writeHead(grants.controls.failSearch ? 503 : 200).end()
   }
-  const feedback = url.pathname === '/api/lify/feedback'
+  const withMedia = url.pathname === '/api/lify/feedback/media'
+  const feedback = withMedia || url.pathname === '/api/lify/feedback/report'
+  const feedbackLimit = withMedia ? 68 : 3
+  const bodyLimit = feedback ? feedbackLimit * 1024 * 1024 : 8192
   let form: URLSearchParams | undefined
   if (request.method === 'POST') {
     const type = request.headers['content-type']?.split(';')[0]
     if (feedback ? type !== 'application/json' : type !== 'application/x-www-form-urlencoded' && url.pathname !== '/api/lify/auth/revoke') {
       return response.writeHead(415).end()
     }
-    let data = ''
-    request.setEncoding('utf8')
+    const chunks: Buffer[] = []
+    let size = 0
     for await (const chunk of request) {
-      data += String(chunk)
-      if (data.length > (feedback ? 3000000 : 8192)) return response.writeHead(413).end()
+      const bytes = Buffer.from(chunk)
+      size += bytes.length
+      if (size > bodyLimit) return response.writeHead(413).end()
+      chunks.push(bytes)
     }
+    const data = Buffer.concat(chunks, size).toString('utf8')
     form = new URLSearchParams(feedback ? { payload: data } : data)
   } else if (request.method !== 'GET') return response.writeHead(405).end()
 

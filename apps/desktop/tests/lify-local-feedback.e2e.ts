@@ -100,7 +100,7 @@ it.skipIf(!run)('checks local feedback delivery, attachment access and managemen
     }
     globalThis.fetch = async (input, options) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-      if (url !== endpoint || options?.method !== 'POST') return send(input, options)
+      if (![endpoint, endpoint + '/report', endpoint + '/media'].includes(url) || options?.method !== 'POST') return send(input, options)
       authorization = new Headers(options.headers).get('authorization')
       const mode = fault
       fault = ''
@@ -121,12 +121,12 @@ it.skipIf(!run)('checks local feedback delivery, attachment access and managemen
   }, origin + '/api/lify/feedback')
 
   const details = page.getByRole('textbox', { name: 'Feedback details' })
-  const reference = page.getByRole('textbox', { name: /Request ID/ })
-  const attach = page.getByRole('checkbox', { name: /redacted diagnostics/ })
   const submit = page.getByRole('button', { name: 'Submit feedback' })
   const picker = page.locator('input[type=file]')
-  const remove = page.getByRole('button', { name: /Remove screenshot/ })
-  const back = page.getByRole('button', { name: 'Close' })
+  const remove = page.locator('.support-file-selected').getByRole('button', { name: /Remove/ })
+  const closeFeedback = () => app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows().find(window => window.webContents.getURL().endsWith('/welcome.html'))?.close()
+  })
   const image = join(baseline.images, 'image.png')
   const marker = randomUUID()
   async function feedback() {
@@ -136,34 +136,24 @@ it.skipIf(!run)('checks local feedback delivery, attachment access and managemen
   }
   console.log('I2')
   const receipts: string[] = []
-  for (const files of [[], ['screenshot'], ['diagnostics'], ['diagnostics', 'screenshot']]) {
+  for (const files of [['diagnostics'], ['diagnostics', 'media'], ['diagnostics'], ['diagnostics', 'media']]) {
     await feedback()
     expect(await details.inputValue()).toBe('')
-    expect(await reference.inputValue()).toBe('')
+    expect(await page.getByRole('textbox', { name: /Request ID/ }).count()).toBe(0)
     expect(await remove.count()).toBe(0)
     await details.fill('Synthetic feedback ' + marker)
-    expect(await attach.isChecked()).toBe(false)
-    if (files.includes('diagnostics')) {
-      await page.getByRole('button', { name: /About Lify/ }).click()
-      await page.getByRole('button', { name: /Check connection|Check again/ }).click()
-      await page.getByRole('button', { name: 'Check again' }).waitFor()
-      await page.getByRole('button', { name: 'Feedback' }).click()
-      await attach.check()
-      await attach.uncheck()
-      await attach.check()
-    }
+    await page.getByText('View diagnostic results').waitFor()
     await picker.setInputFiles(image)
-    if (!files.includes('screenshot')) await remove.click()
-    if (files.length === 2) await reference.fill(marker)
+    if (!files.includes('media')) await remove.click()
     await submit.click()
     const receipt = z.uuid().parse(await page.getByRole('status').filter({ hasText: 'Submitted with reference' })
       .locator('strong').textContent())
     receipts.push(receipt)
     const row = added().find(item => item.id === receipt)
     expect(row).toMatchObject({ employee: 0, attachments: files, environment: 'dev', platform: process.platform, arch: process.arch,
-      requestId: files.length === 2 ? marker : null, status: 'pending', revision: 1 })
+      requestId: null, status: 'pending', revision: 1 })
     expect(await control.evaluate(value => value.stats.at(-1))).toMatchObject({ status: 200, requestId: receipt })
-    await back.click()
+    await closeFeedback()
   }
   expect(added()).toHaveLength(4)
   const id = z.uuid().parse(receipts.at(-1))
@@ -173,12 +163,10 @@ it.skipIf(!run)('checks local feedback delivery, attachment access and managemen
   console.log('I3')
   await feedback()
   await details.fill('Synthetic feedback invalid')
-  await picker.setInputFiles({ name: 'invalid.png', mimeType: 'image/png', buffer: Buffer.from('invalid') })
-  await submit.click()
-  await page.getByText(/Check the request ID/).waitFor()
+  await picker.setInputFiles({ name: 'notes.pdf', mimeType: 'application/pdf', buffer: Buffer.from('invalid') })
+  await page.getByRole('alert').getByText('Choose image or video files').waitFor()
   expect(await control.evaluate(value => value.stats.length)).toBe(4)
   expect(await details.inputValue()).toBe('Synthetic feedback invalid')
-  await remove.click()
   const payload = (path: string) => JSON.stringify({
     category: 'bug', body: 'Synthetic feedback upload boundary', client, screenshot: readFileSync(path, 'base64'),
   })
@@ -197,8 +185,6 @@ it.skipIf(!run)('checks local feedback delivery, attachment access and managemen
   expect(added().find(row => row.id === accepted.id)).toMatchObject({ employee: 0, attachments: ['screenshot'] })
 
   console.log('I4')
-  const uncertain = randomUUID()
-  await reference.fill(uncertain)
   await details.fill('Synthetic feedback uncertain')
   await picker.setInputFiles(image)
   for (const [index, mode] of ['403', '503', 'lost'].entries()) {
@@ -207,16 +193,15 @@ it.skipIf(!run)('checks local feedback delivery, attachment access and managemen
     await page.getByText(mode === '403' ? /Submission rejected/ : /Delivery uncertain/).waitFor()
     await expect.poll(() => submit.isEnabled()).toBe(true)
     expect(await details.inputValue()).toBe('Synthetic feedback uncertain')
-    expect(await reference.inputValue()).toBe(uncertain)
     expect(await remove.isVisible()).toBe(true)
     expect(added()).toHaveLength(mode === 'lost' ? 6 : 5)
     expect(await control.evaluate(value => value.stats.length)).toBe(5 + index)
   }
-  const recovered = added().filter(row => row.requestId === uncertain)
-  expect(recovered).toHaveLength(1)
-  expect(recovered[0]).toMatchObject({ employee: 0, attachments: ['screenshot'] })
-  expect(await control.evaluate(value => value.stats.at(-1))).toMatchObject({ status: 200, requestId: recovered[0]?.id })
-  await back.click()
+  const lost = await control.evaluate(value => value.stats.at(-1))
+  const uncertain = z.uuid().parse(lost?.requestId)
+  expect(lost?.status).toBe(200)
+  expect(added().find(row => row.id === uncertain)).toMatchObject({ employee: 0, attachments: ['diagnostics', 'media'], requestId: null })
+  await closeFeedback()
 
   console.log('I5')
   const manager = await session(3)
@@ -226,49 +211,45 @@ it.skipIf(!run)('checks local feedback delivery, attachment access and managemen
     expect(result.status()).toBe(200)
     return z.object({ data: z.object({ total: z.number(), items: z.array(z.object({ id: z.uuid() })) }) }).parse(await result.json()).data
   }
-  expect(await find(manager.request, { reference: uncertain })).toEqual({ total: 1, items: [{ id: recovered[0]?.id }] })
+  expect(await find(manager.request, { reference: uncertain })).toEqual({ total: 1, items: [{ id: uncertain }] })
   expect(await find(manager.request, { reference: id, category: 'feature', status: 'pending' }))
     .toEqual({ total: 1, items: [{ id }] })
   expect(await find(manager.request, { reference: id, status: 'closed' })).toEqual({ total: 0, items: [] })
-  await manager.goto(origin + '/lify-admin')
-  await manager.getByRole('button', { name: 'English' }).click()
-  await manager.getByRole('tab', { name: 'Feedback' }).click()
-  await manager.getByPlaceholder('Feedback or request ID').fill(marker)
+  await manager.goto(origin + '/lify-admin?section=feedback')
+  await manager.getByPlaceholder('反馈编号或请求编号').fill(id)
   const filtered = manager.waitForResponse((response) => {
     const url = new URL(response.url())
-    return url.origin + url.pathname === list && url.searchParams.get('reference') === marker
+    return url.origin + url.pathname === list && url.searchParams.get('reference') === id
   })
-  await manager.getByRole('button', { name: 'Filter' }).click()
+  await manager.getByRole('button', { name: /筛\s*选/ }).click()
   expect((await filtered).status()).toBe(200)
   await manager.getByText(id, { exact: true }).first().waitFor()
   const loaded = manager.waitForResponse(detail)
-  await manager.getByRole('button', { name: 'Details' }).click()
+  await manager.getByRole('button', { name: /详\s*情/ }).click()
   expect((await loaded).status()).toBe(200)
   const drawer = manager.getByRole('dialog')
   await drawer.getByText('Synthetic feedback ' + marker).waitFor()
   await drawer.getByText('joint0@example.invalid').waitFor()
   const audit = () => state().audit.filter(row => row.targetId === id)
   expect(audit()).toHaveLength(0)
-  for (const kind of ['Screenshot', 'Diagnostics']) {
-    const loaded = manager.waitForResponse(detail + '/' + kind.toLowerCase())
-    await drawer.getByRole('button', { name: kind }).click()
-    const response = await loaded
-    expect(response.status()).toBe(200)
-    expect(response.headers()['cache-control']).toContain('no-store')
-    if (kind === 'Screenshot') {
-      const png = drawer.getByRole('img', { name: kind })
-      await expect.poll(() => png.evaluate(node => node instanceof HTMLImageElement && node.naturalWidth > 0)).toBe(true)
-    } else {
-      const raw = z.object({ data: report }).parse(await response.json())
-      expect(raw.data.checks).toEqual({
-        portal: 'ok', authorization: 'ok', gateway: 'ok', models: 'ok', search: 'ok', directory: 'ok', storage: 'ok', loopback: 'ok',
-      })
-    }
-  }
+  const loadedMedia = manager.waitForResponse(detail + '/media/0')
+  const downloading = manager.waitForEvent('download')
+  await drawer.getByRole('button', { name: '下载附件' }).click()
+  expect((await downloading).suggestedFilename()).toBe('image.png')
+  const mediaResponse = await loadedMedia
+  expect(mediaResponse.status()).toBe(200)
+  expect(mediaResponse.headers()['cache-control']).toContain('no-store')
+  const loadedDiagnostics = manager.waitForResponse(detail + '/diagnostics')
+  await drawer.getByRole('button', { name: /^诊\s*断$/ }).click()
+  const diagnosticsResponse = await loadedDiagnostics
+  expect(diagnosticsResponse.status()).toBe(200)
+  expect(diagnosticsResponse.headers()['cache-control']).toContain('no-store')
+  const raw = z.object({ data: report }).parse(await diagnosticsResponse.json())
+  expect(raw.data.checks.search).toBe('ok')
 
   console.log('I6')
   async function denied(request: APIRequestContext, status: number) {
-    for (const url of [list, detail, detail + '/diagnostics', detail + '/screenshot']) {
+    for (const url of [list, detail, detail + '/diagnostics', detail + '/media/0']) {
       expect((await request.get(url, { maxRedirects: 0 })).status()).toBe(status)
     }
     expect((await request.post(detail + '/actions', {
@@ -290,9 +271,9 @@ it.skipIf(!run)('checks local feedback delivery, attachment access and managemen
   expect(audit()).toEqual(Array.from({ length: 2 }, () => ({ action: 'feedback.viewAttachment', targetId: id, manager: 3 })))
 
   console.log('I7')
-  await drawer.getByPlaceholder(/Internal note/).fill('Synthetic note ' + marker)
+  await drawer.getByPlaceholder(/内部备注/).fill('Synthetic note ' + marker)
   const saved = manager.waitForResponse(detail + '/actions')
-  await drawer.getByRole('button', { name: 'Save update' }).click()
+  await drawer.getByRole('button', { name: '保存处理' }).click()
   const updated = await saved
   expect(updated.status()).toBe(200)
   expect(await updated.json()).toMatchObject({ data: { revision: 2, status: 'pending' } })

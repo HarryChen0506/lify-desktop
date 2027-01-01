@@ -1,6 +1,6 @@
 /** Exercise the built macOS shell and sandboxed welcome bridge using a private browser window. */
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -197,45 +197,88 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
     const submit = page.getByRole('button', { name: en ? 'Submit feedback' : '提交反馈' })
     const before = portal.usage.length
     await page.emulateMedia({ colorScheme: en ? 'dark' : 'light' })
-    if (en) {
-      const buffer = await page.getByRole('heading', { name: 'Feedback' }).screenshot()
-      await page.locator('input[type=file]').setInputFiles({ name: 'demo.png', mimeType: 'image/png', buffer })
+    expect(await page.getByRole('textbox', { name: /Request ID|请求编号/ }).count()).toBe(0)
+    const video = { name: 'demo.webm', mimeType: 'video/webm',
+      buffer: await page.evaluate(async () => {
+        const canvas = document.createElement('canvas')
+        const surface = canvas.getContext('2d')!
+        const recorder = new MediaRecorder(canvas.captureStream(10))
+        const bytes = new Promise<Blob>((resolve) => { recorder.ondataavailable = (event) => { resolve(event.data) } })
+        recorder.start()
+        surface.fillRect(0, 0, 20, 20)
+        await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve() }) })
+        recorder.stop()
+        return Array.from(new Uint8Array(await (await bytes).arrayBuffer()))
+      }).then(bytes => Buffer.from(bytes)),
     }
-    await page.getByRole('button', { name: en ? /About Lify/ : /关于 Lify/ }).click()
-    await page.getByRole('button', { name: en ? 'Check connection' : '检查连接' }).click()
-    const save = page.getByRole('button', { name: en ? 'Export diagnostics' : '导出诊断' })
-    await save.waitFor()
-    await page.getByRole('button', { name: en ? 'Check again' : '重新检测' }).click()
-    await save.waitFor()
-    const output = join(home, 'diagnostics.json')
-    await app.evaluate(({ dialog }, filePath) => {
-      dialog.showSaveDialog = async () => ({ canceled: false, filePath })
-    }, output)
-    await save.click()
-    await page.getByText(en ? 'Diagnostics exported.' : '已导出诊断。').waitFor()
-    const exported = readFileSync(output, 'utf8')
-    expect(exported).not.toMatch(/Synthetic feedback|mock-001|demo\.png|127\.0\.0\.1|林示例/)
-    expect(JSON.parse(exported)).toMatchObject({ checks: {
-      gateway: 'ok', authorization: 'ok', search: en ? 'missing' : 'ok', storage: en ? 'failed' : 'ok',
-    } })
+    const picker = page.locator('input[type=file]')
+    const png = { name: 'ScreenShot_example@2x.png', mimeType: 'image/png', buffer: await page.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 224
+      canvas.height = 240
+      const context = canvas.getContext('2d')!
+      const image = context.createImageData(canvas.width, canvas.height)
+      for (let index = 0; index < image.data.length; index += 4) {
+        image.data[index] = Math.random() * 256
+        image.data[index + 1] = Math.random() * 256
+        image.data[index + 2] = Math.random() * 256
+        image.data[index + 3] = 255
+      }
+      context.putImageData(image, 0, 0)
+      return canvas.toDataURL().split(',')[1]!
+    }).then(base64 => Buffer.from(base64, 'base64')) }
+    expect(png.buffer.length).toBeGreaterThan(150 * 1024)
+    await picker.setInputFiles(png)
+    if (en) {
+      await picker.setInputFiles(video)
+      await page.getByText(video.name, { exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Remove ' + png.name }).click()
+      await page.getByText(png.name, { exact: true }).waitFor({ state: 'hidden' })
+      await picker.setInputFiles(png)
+    }
+    const showReport = page.getByText(en ? 'View diagnostic results' : '查看诊断结果')
+    await showReport.click()
+    expect(await page.getByRole('checkbox').count()).toBe(0)
+    expect(await page.getByRole('button', { name: en ? 'Close' : '关闭' }).count()).toBe(0)
+    const submitInHeader = page.locator('.lify-support header').getByRole('button', { name: en ? 'Submit feedback' : '提交反馈' })
+    expect(await submitInHeader.isVisible()).toBe(true)
+    const recheck = page.getByRole('button', { name: en ? 'Check again' : '重新检查' })
+    const results = page.locator('.support-card details')
+    const gateway = results.locator('dl div').filter({ hasText: en ? 'Model gateway' : '模型网关' }).locator('dd')
+    portal.controls.failModel = true
+    await recheck.click()
+    await expect.poll(() => gateway.textContent()).toBe(en ? 'Check failed' : '检查失败')
+    expect(await results.getAttribute('open')).toBe('')
+    portal.controls.failModel = false
+    await recheck.click()
+    await expect.poll(() => gateway.textContent()).toBe(en ? 'Ready' : '正常')
+    expect(await results.getAttribute('open')).toBe('')
+    expect(await details.inputValue()).toBe('Synthetic feedback')
     expect(portal.usage).toHaveLength(before)
     expect(portal.feedback).toHaveLength(0)
-    await page.getByRole('button', { name: en ? 'Feedback' : '意见反馈' }).click()
-    const attach = page.getByRole('checkbox', { name: en ? /redacted diagnostics/ : /附带本次/ })
-    expect(await attach.isChecked()).toBe(false)
-    if (en) await attach.check()
     portal.controls.rejectFeedback = true
     await submit.click()
-    await page.getByText(en ? /Submission rejected/ : /提交被拒绝/).waitFor()
+    const failure = page.getByRole('alert').filter({ hasText: en ? /Submission rejected/ : /提交被拒绝/ })
+    await failure.waitFor()
+    const errorColor = await failure.evaluate(node => getComputedStyle(node).color)
+    expect(errorColor).toBe(en ? 'rgb(242, 90, 90)' : 'rgb(236, 19, 19)')
     expect(await details.inputValue()).toBe('Synthetic feedback')
     portal.controls.rejectFeedback = false
     await submit.click()
     await page.getByText(en ? /Submitted with reference/ : /反馈已提交/).waitFor()
     expect(portal.feedback).toHaveLength(1)
     const submission = portal.feedback[0]?.submission
-    expect(Boolean(submission?.screenshot)).toBe(en)
-    expect(submission?.diagnostics).toEqual(en ? JSON.parse(exported) : undefined)
-    await page.getByRole('button', { name: en ? 'Close' : '关闭' }).click()
+    if (en) {
+      expect(submission?.media?.map(file => file.name)).toEqual([video.name, png.name])
+      expect(submission?.media?.[0]).toEqual({ name: video.name, type: video.mimeType, base64: video.buffer.toString('base64') })
+    } else expect(submission?.media?.map(file => file.name)).toEqual([png.name])
+    expect(submission?.media?.at(-1)?.base64).toBe(png.buffer.toString('base64'))
+    expect(submission?.diagnostics.checks).toMatchObject({
+      gateway: 'ok', authorization: 'ok', search: en ? 'missing' : 'ok', storage: en ? 'failed' : 'ok',
+    })
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows().find(window => window.webContents.getURL().endsWith('/welcome.html'))?.close()
+    })
     await expect.poll(accountVisible).toBe(false)
     await settings(workspace)
     const notifications = workspace.getByRole('switch', { name: en ? 'Notify me when a task succeeds or fails' : '任务完成或失败时通知我' })

@@ -277,14 +277,15 @@ export class MockGrants {
       if (this.controls.failModel) return failure(503, 'GATEWAY_UNAVAILABLE')
       return { status: 200, body: { data: this.models(session.employee).map(({ id }) => ({ id })) } }
     }
-    if (path === '/api/lify/feedback' && form) {
+    const withMedia = path === '/api/lify/feedback/media'
+    if ((withMedia || path === '/api/lify/feedback/report') && form) {
       const field = form.get('payload')
       if (!field || this.controls.rejectFeedback) return failure(400, 'FEEDBACK_REJECTED')
       let value: unknown
       try { value = JSON.parse(field) }
       catch { return invalid }
       const result = feedbackPayload.safeParse(value)
-      if (!result.success || result.data.client.environment !== 'dev') return invalid
+      if (!result.success || result.data.client.environment !== 'dev' || Boolean(result.data.media) !== withMedia) return invalid
       this.feedback.push({ id: requestId, employee: profile.user.userId, submission: result.data })
       return success({ id: requestId })
     }

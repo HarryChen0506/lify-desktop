@@ -5,7 +5,7 @@ import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { z } from 'zod'
 
-import { command, feedbackPayload, metadata, report, type DiagnosticReport, type SupportResult } from './lify-support-api.ts'
+import { command, feedbackPayload, feedbackProtocol, metadata, report, type DiagnosticReport, type SupportResult } from './lify-support-api.ts'
 
 interface Access {
   token: string
@@ -28,7 +28,6 @@ interface Setup {
 export interface NativeActions {
   storage(): Promise<boolean>
   save(signal: AbortSignal, data: string): Promise<boolean>
-  png(data: Buffer): Buffer | undefined
 }
 
 async function directoryCheck(directory: string) {
@@ -100,13 +99,13 @@ export function createSupport(setup: Setup) {
   let epoch = 0
   let controller = new AbortController()
   let latest: DiagnosticReport | undefined
-  let busy = false
+  let busy: 'check' | 'export' | 'submit' | undefined
   function reset() {
     epoch++
     controller.abort()
     controller = new AbortController()
     latest = undefined
-    busy = false
+    busy = undefined
   }
   async function run(input: unknown, native: NativeActions): Promise<SupportResult> {
     const parsed = command.safeParse(input)
@@ -114,7 +113,7 @@ export function createSupport(setup: Setup) {
     if (busy || parsed.data.epoch !== epoch) return { status: 'denied' }
     const { action } = parsed.data
     const { signal } = controller
-    busy = true
+    busy = typeof action === 'string' ? action : 'submit'
     let sent = false
     try {
       if (action === 'export') {
@@ -132,17 +131,14 @@ export function createSupport(setup: Setup) {
         signal.throwIfAborted()
         if (access && !access.valid()) return { status: 'denied' }
         latest = report.parse({ ...client, checks, checkedAt: new Date().toISOString() })
-        return { report: latest }
+        return { report: latest, feedbackProtocol }
       }
-      if (!setup.base || !access?.valid() || (action.attach && !latest)) return { status: 'denied' }
-      const { attach, screenshot, ...fields } = action
-      const png = screenshot && native.png(Buffer.from(screenshot, 'base64'))
-      if (screenshot && (!png || png.length > 2097152)) return { status: 'invalid' }
-      const payload = feedbackPayload.parse({ ...fields, client, ...(png && { screenshot: png.toString('base64') }),
-        ...(attach && { diagnostics: latest }) })
+      if (!setup.base || !access?.valid() || !latest) return { status: 'denied' }
+      const payload = feedbackPayload.parse({ ...action, client, diagnostics: latest })
+      const endpoint = setup.base + (payload.media ? '/feedback/media' : '/feedback/report')
       sent = true
-      const response = await fetch(setup.base + '/feedback', {
-        method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]), redirect: 'error', credentials: 'omit',
+      const response = await fetch(endpoint, {
+        method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(payload.media ? 120000 : 15000)]), redirect: 'error', credentials: 'omit',
         headers: { Authorization: 'Bearer ' + access.token, 'content-type': 'application/json' },
         body: JSON.stringify(payload),
       })
@@ -156,8 +152,8 @@ export function createSupport(setup: Setup) {
     } catch {
       return { status: sent ? 'unconfirmed' : 'failed' }
     } finally {
-      if (!signal.aborted) busy = false
+      if (!signal.aborted) busy = undefined
     }
   }
-  return { reset, run, epoch: () => epoch }
+  return { reset, run, epoch: () => epoch, submitting: () => busy === 'submit' }
 }

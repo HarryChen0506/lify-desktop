@@ -746,9 +746,8 @@ it('requires an online matching employee, current policy and assigned model for 
 const localActions = {
   storage: async () => true,
   save: async () => false,
-  png: () => undefined,
 }
-const draft = { body: 'private description', category: 'bug', attach: false }
+const draft = { body: 'private description', category: 'bug' }
 
 it('exports only public metadata and check outcomes without sending feedback, queries or model calls', async () => {
   const f = await fixture()
@@ -758,20 +757,22 @@ it('exports only public metadata and check outcomes without sending feedback, qu
   const native = { ...localActions, async save(_signal: AbortSignal, data: string) { output = data; return true } }
   const run = (action: unknown) => f.support.run({ action, epoch }, native)
   expect(await run('export')).toEqual({ status: 'denied' })
+  expect(await run(draft)).toEqual({ status: 'denied' })
   const result = await run('check')
   expect(result).toMatchObject({ report: { checks: { gateway: 'ok', search: 'missing' } } })
   expect(await run('export')).toEqual({ status: 'saved' })
   expect(output).not.toMatch(/127\.0|mock-001|林示例|token|ticket|refresh|user|device|path|private/i)
   const report: unknown = JSON.parse(output)
-  expect({ report }).toEqual(result)
+  expect(result).toEqual({ report, feedbackProtocol: 2 })
   expect(f.feedback).toHaveLength(0)
   expect(f.usage).toHaveLength(0)
   expect(f.searches()).toBe(0)
   expect(await run(draft)).toHaveProperty('receipt')
-  expect(f.feedback[0]?.submission.diagnostics).toBeUndefined()
   expect(f.feedback[0]?.employee).toBe('mock-001')
-  expect(await run({ ...draft, attach: true })).toHaveProperty('receipt')
-  expect(f.feedback[1]?.submission.diagnostics).toEqual(JSON.parse(output))
+  expect(f.feedback[0]?.submission.diagnostics).toEqual(JSON.parse(output))
+  const media = [{ name: '录屏.mov', type: 'video/quicktime', base64: Buffer.from('recording bytes').toString('base64') }]
+  expect(await run({ ...draft, media })).toHaveProperty('receipt')
+  expect(f.feedback[1]?.submission.media).toEqual(media)
   await f.enterprise('logout')
   await fetch(await f.decide(await f.begin(), 'manager'))
   await vi.waitFor(() => { expect(f.workspaceOwner()).toBe('mock-002') })
@@ -802,10 +803,11 @@ it('rejects invalid submissions and refuses to replay an uncertain upload', asyn
   const run = (action: unknown) => f.support.run({ epoch: f.support.epoch(), action }, localActions)
   for (const extra of [
     { body: '  ' }, { category: 'unknown' }, { body: 'x'.repeat(4001) }, { requestId: 'secret' },
-    { screenshot: 'not an image' }, { screenshot: 'iVBORw0KGgo' + '='.repeat(41) },
+    { screenshot: 'legacy field' }, { media: [{ name: 'demo.mov', type: 'video/quicktime', base64: 'bad===' }] },
     { diagnostics: { log: 'private' } }, { userId: 'mock-002' },
   ]) expect(await run({ ...draft, ...extra })).toEqual({ status: 'invalid' })
-  expect(await run({ ...draft, attach: true })).toEqual({ status: 'denied' })
+  expect(await run(draft)).toEqual({ status: 'denied' })
+  expect(await run('check')).toHaveProperty('report')
   expect(f.feedback).toHaveLength(0)
   f.controls.unavailable = true
   expect(await run(draft)).toEqual({ status: 'unconfirmed' })
@@ -835,7 +837,7 @@ it('shares only synthetic employee, policy, model, device and support fields in 
   const epoch = f.support.epoch()
   const check = await f.support.run({ epoch, action: 'check' }, localActions)
   if (!('report' in check)) throw new Error('Missing simulated diagnostics')
-  const action = { category: 'feature', body: 'Example feedback', attach: false }
+  const action = { category: 'feature', body: 'Example feedback' }
   expect(await f.support.run({ epoch, action }, localActions)).toHaveProperty('receipt')
   const submission = f.feedback[0]?.submission
   expect(submission).toBeDefined()

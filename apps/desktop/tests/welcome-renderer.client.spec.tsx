@@ -71,6 +71,28 @@ it.each(['zh-CN', 'en'])('shows only sign-in actions after the workspace closes 
   expect(screen.getByRole('button', { name: language === 'zh-CN' ? '退出登录' : 'Sign out' })).toBeTruthy()
 })
 
+it('keeps the feedback draft and asks for a restart when the main process still uses the previous feedback protocol', async () => {
+  const signedIn = { phase: 'signedIn', name: 'Demo', department: 'Team', supportEpoch: 0, feedback: true } as const
+  const support = vi.fn<EnterpriseWelcome['support']>(async () => ({ report: {
+    version: '0.4.0', environment: 'dev', platform: 'darwin', arch: 'arm64', checkedAt: new Date().toISOString(),
+    checks: { portal: 'ok', authorization: 'ok', gateway: 'ok', models: 'ok', search: 'ok', directory: 'ok', storage: 'ok', loopback: 'ok' },
+  } }))
+  const api: EnterpriseWelcome = {
+    ...lifyLocale(resolveDesktopLocale('zh-CN'), 'Lify Dev'), mock: true,
+    enterprise: async () => signedIn,
+    subscribe: () => () => {},
+    support,
+  }
+  render(<EnterprisePage api={api} />)
+  const body = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: '反馈内容' })
+  fireEvent.change(body, { target: { value: '反馈草稿' } })
+  expect((await screen.findByRole('alert')).textContent).toContain('完全退出并重新打开 Lify')
+  const submit = screen.getByRole<HTMLButtonElement>('button', { name: '提交反馈' })
+  expect(submit.disabled).toBe(true)
+  expect(body.value).toBe('反馈草稿')
+  expect(support).toHaveBeenCalledExactlyOnceWith({ epoch: 0, action: 'check' })
+})
+
 describe('desktop welcome presentation', () => {
   it('keeps the Test label visible while entering a key', async () => {
     const view = mount('zh-CN', undefined, 'Lify Test')
