@@ -21,6 +21,9 @@ jobs:
           - target: mac-arm64
             runner: macos-26
             extension: dmg
+          - target: mac-x64
+            runner: macos-26-intel
+            extension: dmg
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
