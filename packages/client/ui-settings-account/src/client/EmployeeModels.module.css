@@ -1,0 +1,122 @@
+.title {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.note {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.parameters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
+  gap: 10px 20px;
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.level {
+  display: inline-block;
+  margin-inline-end: 8px;
+}
+
+.toolbar,
+.provider,
+.source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search {
+  flex: 1;
+  min-width: 0;
+}
+
+.group {
+  min-width: 0;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+  overflow: hidden;
+}
+
+.heading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.provider {
+  width: 100%;
+  padding: 13px 16px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: start;
+}
+
+.providerName {
+  overflow-wrap: anywhere;
+}
+
+.provider svg {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.provider svg:last-child {
+  margin-inline-start: auto;
+}
+
+.provider[aria-expanded='true'] {
+  background: var(--dsw-alias-bg-layer-1);
+  border-radius: var(--dsw-radius-xl) var(--dsw-radius-xl) 0 0;
+}
+
+@media (hover: hover) {
+  .provider:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.provider:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.model {
+  border-top: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  margin-inline: 16px;
+  padding-block: 14px;
+}
+
+.source,
+.parameters dt {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
+
+.source {
+  gap: 4px;
+}
+
+.parameters dd {
+  margin: 0;
+}

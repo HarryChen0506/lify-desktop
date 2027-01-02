@@ -59,6 +59,8 @@ Desktop microphone access is restricted to audio requests from the primary `dsh-
 
 Press F12 (Fn+F12 on media-key keyboards), Command+Option+I on macOS, or Ctrl+Shift+I on Windows and Linux to toggle DevTools for the focused application page, including in packaged builds. The application menu shows a localized “Developer tools” command in a separate group before Hide and Quit (before Exit on Windows). Windows and Linux expose it in the titlebar application popup; their hidden native application menus register the shortcuts. macOS keeps a hidden F12 shortcut alias in its application menu. Update overlays and packaged embedded browser guests disable DevTools.
 
+In enterprise workspaces, **Settings → Models** shows the current employee’s assigned models and enterprise default. Offline windows display the last verified configuration.
+
 <a id="terminal-command"></a>
 
 ## Terminal command

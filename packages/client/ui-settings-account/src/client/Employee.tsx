@@ -22,19 +22,42 @@ type Details = Summary & {
   devices: Device[]
 }
 type Preferences = { background: boolean; notifications: boolean; startup: boolean | null }
-type Action = 'preferences' | 'clear' | 'about' | 'reconnect' | { preference: keyof Preferences; enabled: boolean }
+type Effort = 'low' | 'medium' | 'high' | 'xhigh'
+/** Display fields from the current employee’s verified model policy. */
+export type EmployeeCatalog = {
+  defaultModel: string | null
+  models: {
+    id: string
+    name: string
+    providerName?: string | undefined
+    source: 'internal' | 'external'
+    contextWindow: number
+    maxOutputTokens?: number | undefined
+    supportsImages?: boolean | undefined
+    supportsTools?: boolean | undefined
+    reasoning?: { levels: Effort[]; defaultEffort: Effort } | undefined
+  }[]
+}
+type Action = 'models' | 'preferences' | 'clear' | 'about' | 'reconnect' | { preference: keyof Preferences; enabled: boolean }
   | 'summary' | 'details' | 'admin' | 'feedback' | 'profile' | 'signout' | 'others' | { revoke: string }
 
 /** Sandboxed workspace bridge with no URL or credential arguments. */
 export type EmployeeBridge = (action: Action) => Promise<{
   error?: Failure | undefined
+  catalog?: EmployeeCatalog
   details?: Details
   summary?: Summary
   preferences?: Preferences
 }>
 type Props = PropsLocale<'settings.account'> & InjectFace<{ bridge: EmployeeBridge }>
 
-function useEmployee(bridge: EmployeeBridge, read: 'summary' | 'details' | 'preferences') {
+/**
+ * Refresh the selected employee view on focus and after explicit requests.
+ * @param bridge - Current workspace operations.
+ * @param read - Read action for this view.
+ * @returns The last response and controls for running one request at a time.
+ */
+export function useEmployee(bridge: EmployeeBridge, read: 'models' | 'summary' | 'details' | 'preferences') {
   const [result, setResult] = useState<Awaited<ReturnType<EmployeeBridge>>>({})
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
@@ -45,7 +68,7 @@ function useEmployee(bridge: EmployeeBridge, read: 'summary' | 'details' | 'pref
     try {
       const response = await bridge(action)
       if (response.error === 'stillOffline') setResult(previous => ({ ...previous, error: 'stillOffline' }))
-      else if (response.error || response.details || response.summary || response.preferences) setResult(response)
+      else if (response.error || response.catalog || response.details || response.summary || response.preferences) setResult(response)
       else setResult(previous => ({ ...previous, error: undefined }))
     } catch {
       const error = typeof action === 'object' || action === 'others' ? 'unconfirmed' : 'unavailable'

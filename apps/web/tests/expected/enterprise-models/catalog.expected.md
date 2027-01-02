@@ -1,0 +1,70 @@
+- heading "模型" [level=2]
+- text: 以下模型由企业统一管理，如需调整，请联系管理员。
+- searchbox "搜索服务商、模型名称或 ID"
+- button "全部收起"
+- heading "Lify 2" [level=3]:
+  - button "Lify 2" [expanded]
+- article "Lify Local":
+  - heading "Lify Local 企业默认" [level=4]
+  - text: 内网
+  - term: 上下文窗口
+  - definition: 128,000 tokens
+  - term: 最大输出
+  - definition: 8,192 tokens
+  - term: 推理等级
+  - definition: 低 中 (默认) 高
+  - term: 图片输入
+  - definition: 支持
+  - term: 工具调用
+  - definition: 支持
+  - term: 模型 ID
+  - definition: local
+- article "Lify Local Fast":
+  - heading "Lify Local Fast" [level=4]
+  - text: 内网
+  - term: 上下文窗口
+  - definition: 64,000 tokens
+  - term: 最大输出
+  - definition: 4,096 tokens
+  - term: 推理等级
+  - definition: 未提供
+  - term: 图片输入
+  - definition: 不支持
+  - term: 工具调用
+  - definition: 支持
+  - term: 模型 ID
+  - definition: local-fast
+- heading "Cloud AI 1" [level=3]:
+  - button "Cloud AI 1" [expanded]
+- article "Lify Cloud":
+  - heading "Lify Cloud" [level=4]
+  - text: 外部
+  - term: 上下文窗口
+  - definition: 64,000 tokens
+  - term: 最大输出
+  - definition: 未提供
+  - term: 推理等级
+  - definition: 未提供
+  - term: 图片输入
+  - definition: 不支持
+  - term: 工具调用
+  - definition: 未提供
+  - term: 模型 ID
+  - definition: cloud
+- heading "未指定服务商 1" [level=3]:
+  - button "未指定服务商 1" [expanded]
+- article "Legacy":
+  - heading "Legacy" [level=4]
+  - text: 内网
+  - term: 上下文窗口
+  - definition: 32,000 tokens
+  - term: 最大输出
+  - definition: 未提供
+  - term: 推理等级
+  - definition: 未提供
+  - term: 图片输入
+  - definition: 未提供
+  - term: 工具调用
+  - definition: 未提供
+  - term: 模型 ID
+  - definition: legacy

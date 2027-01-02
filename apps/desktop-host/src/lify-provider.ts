@@ -3,15 +3,21 @@ import { lstatSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
-import { attributionHeaders, LlmAdapter, LlmError, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { attributionHeaders, offloadedImageText, ReasoningEffortId, type ImageBlock, LlmAdapter, LlmError, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { WebError, type WebSearchProvider } from '@deepseek-ai/dsh-web'
 import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { z } from 'zod'
 
+const effort = z.enum(['low', 'medium', 'high', 'xhigh'])
 const routes = z.object({
   endpoint: z.url(), locale: z.string(), searchURL: z.url().optional(),
   models: z.array(z.object({
     id: z.string(), name: z.string(), providerName: z.string().optional(), source: z.enum(['internal', 'external']), contextWindow: z.number().int().positive(),
+    maxOutputTokens: z.number().int().positive().optional(),
+    supportsImages: z.boolean().optional(), supportsTools: z.boolean().optional(),
+    reasoning: z.strictObject({
+      levels: z.array(effort).min(1).max(4), defaultEffort: effort,
+    }).refine(({ levels, defaultEffort }) => levels.includes(defaultEffort) && new Set(levels).size === levels.length).optional(),
   })),
 })
 type Routes = z.infer<typeof routes>
@@ -64,39 +70,104 @@ const part = z.object({
   usage: z.object({ prompt_tokens: z.number().int().nonnegative(), completion_tokens: z.number().int().nonnegative() }).nullish(),
 })
 
-function payload(options: GenerateOptions) {
-  const messages = options.messages.map((message) => {
-    const content = message.content.map((block) => {
-      if (block.type === 'text') return block.text
-      if (block.type === 'reasoning' || block.type === 'tool-call') return ''
-      throw new LlmError('Lify · Unsupported content', 'UNSUPPORTED_CONTENT')
-    }).join('')
+type Model = Routes['models'][number]
+type ReadImage = (image: ImageBlock, signal: AbortSignal) => Promise<{ data: Uint8Array; mediaType: string }>
+const effortNames = { low: '低', medium: '中', high: '高', xhigh: '极高' }
+
+async function imagePart(block: ImageBlock, read: ReadImage | undefined, signal: AbortSignal, zh: boolean) {
+  signal.throwIfAborted()
+  if (!read) throw new LlmError(zh ? '图片服务不可用，请重启客户端。' : 'Image storage unavailable. Restart the app.', 'INVALID_CONFIG')
+  let image
+  try {
+    image = await read(block, signal)
+  } catch (cause) {
+    signal.throwIfAborted()
+    if (cause instanceof LlmError) throw cause
+    throw new LlmError(zh ? '无法读取图片，请重新截图或添加图片。' : 'Cannot read image. Capture or attach it again.', 'INVALID_REQUEST', { cause })
+  }
+  signal.throwIfAborted()
+  return { type: 'image_url', image_url: { url: `data:${image.mediaType};base64,${Buffer.from(image.data).toString('base64')}` } } as const
+}
+
+async function payload(options: GenerateOptions, model: Model, read: ReadImage | undefined, signal: AbortSignal, zh: boolean) {
+  const messages = []
+  const level = options.reasoningEffort ?? model.reasoning?.defaultEffort
+  if (level && !model.reasoning?.levels.some(id => id === level)) {
+    throw new LlmError(zh ? '请重新选择推理档位。' : 'Select an available reasoning level.', 'UNSUPPORTED_CONTENT')
+  }
+  let toolImages: Array<{ type: 'text'; text: string } | Awaited<ReturnType<typeof imagePart>>> = []
+  let imageNumber = 0
+  for (const [index, message] of options.messages.entries()) {
     const calls = message.content.filter(block => block.type === 'tool-call')
-    return {
+    if (model.supportsTools === false && (message.role === 'tool' || calls.length)) {
+      throw new LlmError(zh ? '历史记录包含工具调用，请切换模型或新建会话。' : 'Choose a tool-capable model or start a new chat.', 'UNSUPPORTED_CONTENT')
+    }
+    const parts = []
+    let text = ''
+    for (const block of message.content) {
+      if (block.type === 'text') text += block.text
+      else if (block.type === 'image' && block.offloaded) text += offloadedImageText(block.attachment)
+      else if (block.type === 'image') {
+        if (message.role !== 'user' && message.role !== 'tool') {
+          throw new LlmError(zh ? '网关不支持此消息位置的图片，请新建会话。' : 'The gateway cannot accept images in this message role. Start a new chat.', 'UNSUPPORTED_CONTENT')
+        }
+        if (!model.supportsImages) {
+          throw new LlmError(zh ? '当前模型不支持图片，请切换到支持图片的模型。' : 'Choose a model that supports images.', 'UNSUPPORTED_CONTENT')
+        }
+        const image = await imagePart(block, read, signal, zh)
+        if (message.role === 'tool') {
+          const label = `[Tool image ${++imageNumber}]`
+          text += label
+          toolImages.push({ type: 'text', text: label }, image)
+        } else {
+          if (text) parts.push({ type: 'text', text })
+          text = ''
+          parts.push(image)
+        }
+      } else if (block.type !== 'reasoning' && block.type !== 'tool-call') {
+        throw new LlmError(zh ? '当前模型不支持此内容，请切换模型。' : 'Choose a model supporting this content.', 'UNSUPPORTED_CONTENT')
+      }
+    }
+    if (parts.length && text) parts.push({ type: 'text', text })
+    const content = parts.length ? parts : text
+    messages.push({
       role: message.role, content,
       ...(message.role === 'tool' && { tool_call_id: message.toolCallId }),
       ...(calls.length && { tool_calls: calls.map(call => ({
         type: 'function', id: call.id, function: { name: call.name, arguments: call.arguments },
       })) }),
+    })
+    // Portal accepts images only on user messages. Keep parallel tool replies contiguous.
+    if (toolImages.length && options.messages[index + 1]?.role !== 'tool') {
+      messages.push({ role: 'user', content: toolImages })
+      toolImages = []
     }
-  })
+  }
   if (options.system) messages.unshift({ role: 'system', content: options.system })
+  const cap = model.maxOutputTokens
   return JSON.stringify({
-    stream: true, model: options.model, messages, max_tokens: options.maxTokens, temperature: options.temperature,
+    reasoning_effort: level,
+    stream: true, model: options.model, messages, max_tokens: cap ? Math.min(options.maxTokens ?? cap, cap) : options.maxTokens, temperature: options.temperature,
     stop: options.stop,
-    tools: options.tools?.map(({ name, description, parameters }) => ({ type: 'function', function: { name, description, parameters } })),
+    tools: model.supportsTools === false ? undefined : options.tools?.map(({ name, description, parameters }) => ({ type: 'function', function: { name, description, parameters } })),
   })
 }
 
 /** Translate OpenAI text and function fragments. Only completed streams can finish a tool call. */
 export class LifyAdapter extends LlmAdapter {
-  constructor(private readonly config: Routes, private readonly authorize: Authorize) { super() }
+  constructor(private readonly config: Routes, private readonly authorize: Authorize, private readonly read?: ReadImage) { super() }
   private text(zh: string, en: string) { return this.config.locale === 'zh-CN' ? zh : en }
 
   override listModels(provider: string) {
     return Promise.resolve(this.config.models.map((item) => {
       const scope = item.source === 'internal' ? this.text('内网', 'Internal') : this.text('外部', 'External')
-      return { provider, id: item.id, name: item.name + ' · ' + scope, inputModalities: ['text'] as const,
+      return { provider, id: item.id, name: item.name + ' · ' + scope,
+        inputModalities: item.supportsImages ? ['text', 'image'] as const : ['text'] as const,
+        ...item.maxOutputTokens && { defaultMaxTokens: item.maxOutputTokens },
+        ...item.reasoning && { reasoning: {
+          efforts: item.reasoning.levels.map(id => ({ id: ReasoningEffortId(id), name: this.text(effortNames[id], id) })),
+          defaultEffort: ReasoningEffortId(item.reasoning.defaultEffort),
+        } },
         ...item.providerName && { displayGroup: item.providerName },
         context: { contextWindow: item.contextWindow } }
     }))
@@ -109,20 +180,23 @@ export class LifyAdapter extends LlmAdapter {
   }
 
   override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
-    await this.resolveModel(options.provider, options.model)
+    const model = this.config.models.find(item => item.id === options.model)
+    if (!model) throw new LlmError(this.text('模型未开通，请联系管理员。', 'Model unavailable. Contact your administrator.'), 'UNKNOWN_MODEL')
     const lifetime = new AbortController()
     const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(120_000), ...options.signal ? [options.signal] : []])
     try {
+      const body = await payload(options, model, this.read, signal, this.config.locale === 'zh-CN')
       const ticket = await this.authorize(options, signal)
       signal.throwIfAborted()
       if (!ticket) throw new LlmError(this.text('无法获得模型授权，请刷新账号。', 'Model access unavailable. Refresh your account.'), 'AUTH')
       const response = await fetch(this.config.endpoint, {
         method: 'POST', redirect: 'error', credentials: 'omit', signal,
         headers: { ...attributionHeaders(), 'content-type': 'application/json', authorization: 'Bearer ' + ticket },
-        body: payload(options),
+        body,
       })
       if (!response.ok || !response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
         await response.body?.cancel()
+        if (response.status === 413) throw new LlmError(this.text('请求过大，请压缩图片或减少附件。', 'Reduce image size or attachment count.'), 'UNSUPPORTED_CONTENT')
         throw new LlmError(this.text('模型网关不可用，请检查权限或稍后重试。', 'Check model access or retry later.'), 'INVALID_RESPONSE')
       }
       const events = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(
@@ -261,7 +335,12 @@ export function modelPreference(ctx: Context, directory: string, models: Routes[
 export function installLifyProviders(ctx: Context, raw: string, overlay: string): void {
   const config = routes.parse(JSON.parse(raw))
   ctx.provide('modelPreference', modelPreference(ctx, dirname(overlay), config.models))
-  ctx.llm.registerAdapter(['lify'], new LifyAdapter(config, grantChannel(ctx)))
+  ctx.llm.registerAdapter(['lify'], new LifyAdapter(config, grantChannel(ctx), async ({ attachment }, signal) => {
+    const store = ctx.get('attachments')
+    if (!store) throw new LlmError('Lify · 图片服务不可用 / Image storage unavailable', 'INVALID_CONFIG')
+    const { width, height, bytes } = attachment
+    return store.readImageRequest(attachment, { width, height, maxImageBytes: bytes, imageTargetBytes: bytes }, signal)
+  }))
   const url = config.searchURL
   ctx.effect(() => ctx.web.registerSearchProvider(searxng(url)))
 }

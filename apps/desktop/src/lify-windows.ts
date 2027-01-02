@@ -1,6 +1,6 @@
 /** A single authenticated owner shares one Host across its windows. Offline windows use a restricted built-in profile. */
 import { randomUUID } from 'node:crypto'
-import { enterpriseOverlay, modelChannel } from './lify-models.ts'
+import { employeeModels, enterpriseOverlay, modelChannel } from './lify-models.ts'
 import { approveInterruption } from './lify-tasks.ts'
 import type { lifyBackground } from './lify-background.ts'
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -152,6 +152,11 @@ export function enterpriseWindows(profile: ReturnType<typeof resolveLifyProfile>
   ipcMain.handle(WELCOME_IPC.employee, async (event, input: unknown) => {
     const { value, window } = owns(event)
     if (!value.ready || !event.sender.getURL().startsWith(SCHEME + '://app/')) return { error: 'denied' }
+    if (input === 'models') {
+      const policy = value.online ? account.modelPolicy() : account.offlinePolicy()?.settings
+      if (!policy || policy.version !== value.policyVersion) return { error: 'denied' }
+      return { catalog: employeeModels(policy) }
+    }
     if (input === 'preferences' || (typeof input === 'object' && input !== null && 'preference' in input)) {
       return runtime.background.preferences(input)
     }

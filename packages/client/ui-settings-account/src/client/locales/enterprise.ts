@@ -1,5 +1,14 @@
 /** Employee account and personal device management. */
 export const enterpriseEn = {
+  models: 'Models', enterpriseModels: 'Enterprise models', managedModels: 'Your organization manages these models. Contact your administrator to request changes.',
+  searchModels: 'Search providers, models or IDs', noMatchingModels: 'No matches. Try a different provider, model name or ID.',
+  unnamedProvider: 'Unspecified provider', expandModels: 'Expand all', collapseModels: 'Collapse all',
+  modelsFailed: 'Could not load models. Retry or sign in again.',
+  noModels: 'No models are assigned to this account.', modelDefault: 'Organization default', modelId: 'Model ID',
+  internal: 'Internal', external: 'External', contextWindow: 'Context window', maxOutput: 'Maximum output',
+  imageInput: 'Image input', tools: 'Tool calling', reasoningLevels: 'Reasoning effort', defaultEffort: 'Default',
+  low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', supported: 'Supported', unsupported: 'Not supported',
+  unspecified: 'Not provided', tokens: 'tokens', cachedModels: 'Offline · Showing the last verified configuration',
   backgroundTitle: 'Background and notifications', backgroundTasks: 'Run schedules after closing all windows',
   taskNotifications: 'Notify me when a task succeeds or fails', openAtLogin: 'Open at login',
   deviceData: 'Data on this device', offline: 'Offline · Saved conversations are available', reconnect: 'Reconnect',
@@ -19,6 +28,15 @@ export const enterpriseEn = {
 
 /** Chinese employee account copy. */
 export const enterpriseZh: Record<keyof typeof enterpriseEn, string> = {
+  models: '模型', enterpriseModels: '企业模型', managedModels: '以下模型由企业统一管理，如需调整，请联系管理员。',
+  searchModels: '搜索服务商、模型名称或 ID', noMatchingModels: '没有匹配的模型，请尝试其他服务商、模型名称或 ID。',
+  unnamedProvider: '未指定服务商', expandModels: '全部展开', collapseModels: '全部收起',
+  modelsFailed: '无法读取模型列表，请重试或重新登录。',
+  noModels: '当前账号尚未分配模型。', modelDefault: '企业默认', modelId: '模型 ID',
+  internal: '内网', external: '外部', contextWindow: '上下文窗口', maxOutput: '最大输出',
+  imageInput: '图片输入', tools: '工具调用', reasoningLevels: '推理等级', defaultEffort: '默认',
+  low: '低', medium: '中', high: '高', xhigh: '极高', supported: '支持', unsupported: '不支持',
+  unspecified: '未提供', tokens: 'tokens', cachedModels: '离线模式 · 显示上次验证的配置',
   backgroundTitle: '后台运行与通知', backgroundTasks: '关闭所有窗口后继续运行定时任务',
   taskNotifications: '任务完成或失败时通知我', openAtLogin: '开机启动',
   deviceData: '本机数据', offline: '离线模式 · 可查看本地历史', reconnect: '重新连接',

@@ -1,6 +1,6 @@
 /** The managed profile controls built-in providers without disabling personal tools. */
 import { expect, it, vi } from 'vitest'
-import { enterpriseOverlay } from '../src/lify-models.ts'
+import { employeeModels, enterpriseOverlay } from '../src/lify-models.ts'
 import { lifyEndpoint } from '../src/lify-endpoint.ts'
 
 vi.mock('electron', () => ({ dialog: {} }))
@@ -24,4 +24,15 @@ it('restricts search to deployment endpoints and reserves loopback for developme
     expect(() => lifyEndpoint(url, 'test')).toThrow()
   }
   expect(lifyEndpoint('https://10.0.0.1:8080/search', 'prod').pathname).toBe('/search')
+})
+
+it('projects only employee model display fields and keeps explicit capability flags', () => {
+  const model = {
+    id: 'local', name: 'Local', source: 'internal' as const, contextWindow: 128000, providerName: 'Lify',
+    supportsImages: false, supportsTools: true, maxOutputTokens: 8192,
+    reasoning: { levels: ['high' as const], defaultEffort: 'high' as const },
+  }
+  const policy = { defaultModel: 'local', models: [{ ...model, privateField: 'excluded' }], searchURL: 'excluded' }
+  expect(employeeModels(policy)).toStrictEqual({ defaultModel: 'local', models: [model] })
+  expect(employeeModels({ models: [], defaultModel: null })).toEqual({ models: [], defaultModel: null })
 })

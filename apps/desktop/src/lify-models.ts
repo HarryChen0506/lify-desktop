@@ -29,6 +29,20 @@ export function enterpriseOverlay(primary: string | null, personal: boolean) {
   ]
 }
 
+/**
+ * Select only model metadata for the employee settings page.
+ * @param policy - Verified settings for this workspace.
+ * @returns The enterprise default and displayable fields in policy order.
+ */
+export function employeeModels(policy: Pick<VerifiedPolicy['settings'], 'models' | 'defaultModel'>) {
+  return {
+    defaultModel: policy.defaultModel,
+    models: policy.models.map(({ id, name, providerName, source, contextWindow, maxOutputTokens, supportsImages, supportsTools, reasoning }) => ({
+      id, name, providerName, source, contextWindow, maxOutputTokens, supportsImages, supportsTools, reasoning,
+    })),
+  }
+}
+
 interface Authority {
   policy: VerifiedPolicy['settings']
   signal: AbortSignal

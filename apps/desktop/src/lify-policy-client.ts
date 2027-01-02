@@ -74,7 +74,7 @@ export function policyClient(installation: Installation) {
     if (!version || (previous && version < previous.settings.version)) return { ok: false, reason: 'policy' }
     let config: unknown = previous?.record.config
     if (reload || previous?.settings.version !== version) {
-      const response = await read(base + '/client/config', { ...auth, 'x-lify-model-groups': '1' }, signal)
+      const response = await read(base + '/client/config', { ...auth, 'x-lify-model-groups': '1', 'x-lify-model-capabilities': '1' }, signal)
       if (!response.ok) {
         if (previous && response.reason === 'network') previous.record.blocked = true
         return response

@@ -40,6 +40,7 @@ const binding = {
   issuer: z.string(), environment: z.string(), userId: z.string().min(1), deviceId: z.uuid(),
 }
 const version = z.number().int().positive()
+const effort = z.enum(['low', 'medium', 'high', 'xhigh'])
 const config = z.strictObject({
   ...binding, kind: z.literal('config'), version,
   offlineHours: z.number().int().nonnegative().max(2160), deviceLimit: version,
@@ -48,6 +49,11 @@ const config = z.strictObject({
     id: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/), name: z.string().trim().min(1).max(100),
     providerName: z.string().trim().min(1).max(100).optional(),
     source: z.enum(['internal', 'external']), contextWindow: version,
+    maxOutputTokens: z.number().int().positive().optional(),
+    supportsImages: z.boolean().optional(), supportsTools: z.boolean().optional(),
+    reasoning: z.strictObject({
+      levels: z.array(effort).min(1).max(4), defaultEffort: effort,
+    }).refine(({ levels, defaultEffort }) => levels.includes(defaultEffort) && new Set(levels).size === levels.length).optional(),
   })),
   defaultModel: z.string().nullable(),
   searchURL: z.string().min(1).optional(),

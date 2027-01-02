@@ -25,6 +25,7 @@ import { AccountNotices } from './AccountNotices.tsx'
 import { createPlatformPages, type PlatformPages } from './platform-pages.ts'
 import { AccountSection, type AccountSnapshot, type AccountSectionInjected } from './AccountSection.tsx'
 import { accountClientMetadata } from './client-metadata.ts'
+import { EmployeeModels, EmployeeModelsIcon } from './EmployeeModels.tsx'
 import type { EmployeeBridge } from './Employee.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type AccountKey } from './locales.ts'
 import { AccountQuotaNotice, type AccountQuotaNoticeInjected } from './AccountQuotaNotice.tsx'
@@ -75,6 +76,13 @@ export function apply(ctx: Context): void {
   }, AccountSection)
   if (bridge) {
     launcher({ bridge })
+    ctx.slots.inject('settings.section', () => ctx.slots.register({
+      name: 'settings.section', id: 'enterprise-models', order: 9, locale: 'settings.account', inject: () => ({ bridge }),
+      label: () => t(ctx.slots.entries('settings.section').some(row => row.options.id === 'models') ? 'enterpriseModels' : 'models'),
+    }, EmployeeModels))
+    ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+      name: 'settings.section.icon', id: 'enterprise-models',
+    }, EmployeeModelsIcon))
     ctx.slots.inject('settings.section', () => section({ bridge }))
     return
   }

@@ -13,7 +13,7 @@ Server-expired account credentials clear the displayed account details and emit 
 
 ## Summary
 
-Enterprise users can manage devices, change notification preferences and check offline access.
+Enterprise users can manage devices, change notification preferences and check offline access. The read-only Models section groups assigned models by provider and opens the enterprise default’s group. Searching by provider, name or ID expands matches. Clearing the search restores the previous groups.
 
 The Account settings section displays DeepSeek login state and offers browser sign-in and cancellation; the sidebar account menu provides Platform sign-out. Desktop users also receive a resumable introduction to account credit and presentation preferences.
 
