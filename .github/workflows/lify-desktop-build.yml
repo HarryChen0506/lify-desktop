@@ -19,7 +19,7 @@ jobs:
             runner: windows-2025
             extension: exe
           - target: mac-arm64
-            runner: macos-15
+            runner: macos-26
             extension: dmg
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
