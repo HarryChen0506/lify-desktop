@@ -1,0 +1,11 @@
+{
+  "environment": "test",
+  "appId": "com.lify.desktop.test",
+  "revision": "ci-smoke",
+  "portal": "https://10.1.2.3:1/",
+  "api": "https://10.1.2.3:1/api",
+  "issuer": "https://10.1.2.3:1/",
+  "clientId": "lify-desktop-test",
+  "audience": "lify-api-test",
+  "verificationKey": "MCowBQYDK2VwAyEAgHl8fef3xw5JYuFtIVqtGDmQ2q+XvfohHszyW5s4ooE="
+}

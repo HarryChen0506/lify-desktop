@@ -1,0 +1,64 @@
+name: Lify unsigned installer smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/lify-desktop-build]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.repository == 'HarryChen0506/lify-desktop'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: win-x64
+            runner: windows-2025
+            extension: exe
+          - target: mac-arm64
+            runner: macos-15
+            extension: dmg
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '^24.22.3'
+      - run: pnpm install --frozen-lockfile
+      - name: Build unsigned installer with synthetic Portal settings
+        env:
+          LIFY_ENV: test
+          LIFY_PORTALS: ${{ github.workspace }}/.github/lify-smoke/portals.json
+          LIFY_CONFIG: ${{ github.workspace }}/.github/lify-smoke/test.json
+          LIFY_TEST_SHA256: e742c5557bef9ae885e7e2918a91b2b3802fd1d5ea3b7f6a8f54fec7b90db4c0
+        run: |
+          pnpm --dir apps/desktop run package ${{ matrix.target }} --unsigned
+      - name: Check installer and write SHA256SUMS
+        working-directory: apps/desktop/.desktop-build/targets/${{ matrix.target }}/lify/test/unsigned-artifacts
+        run: |
+          node --input-type=module -e "
+            import { createHash } from 'node:crypto'
+            import { createReadStream, readdirSync, writeFileSync } from 'node:fs'
+            const files = readdirSync('.').filter(f => f.startsWith('Lify-Test-') && f.endsWith('-${{ matrix.target }}-unsigned.${{ matrix.extension }}'))
+            if (files.length !== 1) throw new Error('Expected one unsigned test installer')
+            const hash = createHash('sha256')
+            for await (const chunk of createReadStream(files[0])) hash.update(chunk)
+            const line = hash.digest('hex') + '  ' + files[0]
+            console.log(line)
+            writeFileSync('SHA256SUMS', line + '\n')"
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: Lify-Test-${{ matrix.target }}-unsigned-no-login
+          path: |
+            apps/desktop/.desktop-build/targets/${{ matrix.target }}/lify/test/unsigned-artifacts/Lify-Test-*-${{ matrix.target }}-unsigned.${{ matrix.extension }}
+            apps/desktop/.desktop-build/targets/${{ matrix.target }}/lify/test/unsigned-artifacts/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

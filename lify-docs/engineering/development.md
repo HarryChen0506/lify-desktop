@@ -121,6 +121,8 @@ Windows 覆盖率分片各自创建临时目录，使用 `icacls /inheritance:e`
 
 ## 企业版环境配置与打包
 
+[双平台安装包冒烟构建](../../.github/workflows/lify-desktop-build.yml)在推送 `ci/lify-desktop-build` 分支时运行。工作流进入默认分支后也可从 Actions 手动触发。Windows x64 和 macOS Apple Silicon 分别生成未签名的 EXE 和 DMG。下载对应的 `unsigned-no-login` 压缩包，解压后按 `SHA256SUMS` 核对安装包。产物保留 7 天。公开构建固定使用虚构的测试入口和公钥，仅供隔离环境安装验证，不能登录企业账号。请勿将企业配置写入公开仓库或产物。
+
 日常执行 `pnpm run dev`。未登记地址时也能开发界面。将三套 Portal 入口登记在本机 `apps/desktop/.lify/portals.json`，或用 `LIFY_PORTALS` 指定绝对路径。文件是包含 `dev`、`test`、`prod` 三个字符串字段的 JSON 对象，每个值包含协议、地址、显式端口和入口路径。使用三个不同的主机，开发环境可用 `localhost` 或 `127.0.0.1`。该目录由 Git 忽略，新机器须另行配置。源码启动将所选入口和同源 API 根地址分别通过 `LIFY_PORTAL` 和 `LIFY_API` 传给 Host。未配置下载路径时，“关于”不显示下载入口。修改后重启主进程。
 
 企业打包必须同时提供注册表、`LIFY_ENV`、`LIFY_CONFIG` 指向的单环境 JSON 文件绝对路径和对应的审核摘要。源码联调也可以加载完整清单。清单只允许以下字段，除授权布尔值外均为字符串。
