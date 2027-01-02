@@ -1,9 +1,16 @@
-name: Lify unsigned installer smoke
+name: Lify unsigned test installers
 
 on:
   workflow_dispatch:
+    inputs:
+      profile:
+        description: Portal configuration
+        type: choice
+        options: [smoke, enterprise-test]
+        default: smoke
+        required: true
   push:
-    branches: [ci/lify-desktop-build]
+    branches: [ci/lify-desktop-build, ci/lify-test]
 
 permissions:
   contents: read
@@ -26,6 +33,11 @@ jobs:
             extension: dmg
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    env:
+      PROFILE: ${{ inputs.profile || (github.ref == 'refs/heads/ci/lify-test' && 'enterprise-test' || 'smoke') }}
+      LIFY_ENV: test
+      LIFY_PORTALS: ${{ github.workspace }}/.github/lify-smoke/portals.json
+      LIFY_CONFIG: ${{ github.workspace }}/.github/lify-smoke/test.json
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -35,14 +47,35 @@ jobs:
         with:
           node-version: '^24.22.3'
       - run: pnpm install --frozen-lockfile
-      - name: Build unsigned installer with synthetic Portal settings
+      - name: Check enterprise test registration and approval
+        if: env.PROFILE == 'enterprise-test'
         env:
-          LIFY_ENV: test
-          LIFY_PORTALS: ${{ github.workspace }}/.github/lify-smoke/portals.json
-          LIFY_CONFIG: ${{ github.workspace }}/.github/lify-smoke/test.json
-          LIFY_TEST_SHA256: e742c5557bef9ae885e7e2918a91b2b3802fd1d5ea3b7f6a8f54fec7b90db4c0
+          TEST_MANIFEST: ${{ vars.LIFY_TEST_MANIFEST }}
+          TEST_PORTAL: ${{ vars.LIFY_TEST_PORTAL }}
+          LIFY_TEST_SHA256: ${{ vars.LIFY_TEST_SHA256 }}
         run: |
-          pnpm --dir apps/desktop run package ${{ matrix.target }} --unsigned
+          node --import tsx/esm --input-type=module -e "
+            import { readFileSync, writeFileSync, appendFileSync } from 'node:fs'
+            import { deploymentPreflight } from './apps/desktop/src/lify-environment.ts'
+            const env = process.env
+            const portals = JSON.parse(readFileSync(env.LIFY_PORTALS, 'utf8'))
+            if (!env.TEST_PORTAL || !env.TEST_MANIFEST || !env.LIFY_TEST_SHA256) throw new Error('Set LIFY_TEST_PORTAL, LIFY_TEST_MANIFEST and LIFY_TEST_SHA256')
+            const smoke = JSON.parse(readFileSync(env.LIFY_CONFIG, 'utf8'))
+            const manifest = JSON.parse(env.TEST_MANIFEST)
+            if (new URL(manifest.portal).origin === new URL(smoke.portal).origin || manifest.verificationKey === smoke.verificationKey) throw new Error('Use an independent test Portal and key')
+            const config = process.env.RUNNER_TEMP + '/lify-test.json'
+            const registry = process.env.RUNNER_TEMP + '/lify-portals.json'
+            writeFileSync(config, env.TEST_MANIFEST)
+            writeFileSync(registry, JSON.stringify({ ...portals, test: env.TEST_PORTAL }))
+            const settings = { LIFY_ENV: 'test', LIFY_CONFIG: config, LIFY_PORTALS: registry, LIFY_TEST_SHA256: env.LIFY_TEST_SHA256 }
+            const result = deploymentPreflight(settings)
+            if (result !== 'ok:desktop-deployment') throw new Error(result)
+            for (const [key, value] of Object.entries(settings)) appendFileSync(env.GITHUB_ENV, key + '=' + value + '\n')"
+      - name: Select synthetic configuration digest
+        if: env.PROFILE == 'smoke'
+        run: node -e "require('node:fs').appendFileSync(process.env.GITHUB_ENV, 'LIFY_TEST_SHA256=e742c5557bef9ae885e7e2918a91b2b3802fd1d5ea3b7f6a8f54fec7b90db4c0\n')"
+      - name: Build unsigned installer
+        run: pnpm --dir apps/desktop run package ${{ matrix.target }} --unsigned
       - name: Check installer and write SHA256SUMS
         working-directory: apps/desktop/.desktop-build/targets/${{ matrix.target }}/lify/test/unsigned-artifacts
         run: |
@@ -58,7 +91,7 @@ jobs:
             writeFileSync('SHA256SUMS', line + '\n')"
       - uses: actions/upload-artifact@v7.0.1
         with:
-          name: Lify-Test-${{ matrix.target }}-unsigned-no-login
+          name: Lify-Test-${{ matrix.target }}-unsigned-${{ env.PROFILE == 'smoke' && 'no-login' || 'enterprise-test' }}
           path: |
             apps/desktop/.desktop-build/targets/${{ matrix.target }}/lify/test/unsigned-artifacts/Lify-Test-*-${{ matrix.target }}-unsigned.${{ matrix.extension }}
             apps/desktop/.desktop-build/targets/${{ matrix.target }}/lify/test/unsigned-artifacts/SHA256SUMS
