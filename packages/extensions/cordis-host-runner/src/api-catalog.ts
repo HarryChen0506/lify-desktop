@@ -3641,6 +3641,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'modelPreference',
+    summary: 'Deployment-owned storage for user choices independent of the configured fallback.',
+    description: 'Deployment-owned storage for user choices independent of the configured fallback.',
+    methods: [
+      {
+        signature: 'current(): ModelSelection | undefined',
+        description: 'Read the active user preference.',
+        parameters: [],
+        returns: 'The last choice when it is still available.',
+      },
+      {
+        signature: 'save(next: ModelSelection): void',
+        description: 'Store a user selection for new sessions.',
+        parameters: [{ name: 'next', description: 'Validated choice for future sessions.' }],
+      },
+    ],
+  },
+  {
     key: 'officeKit',
     summary: 'A provider lifetime owns all converters, Poppler processes, queued calls, and temporary files.',
     description: 'A provider lifetime owns all converters, Poppler processes, queued calls, and temporary files.',
@@ -10880,7 +10898,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmModelInfo',
-    declaration: 'export interface LlmModelInfo {\n    provider: string;\n    id: string;\n    name: string;\n    description?: string;\n    inputModalities?: readonly ModelModality[];\n    badge?: LlmModelBadge;\n}',
+    declaration: 'export interface LlmModelInfo {\n    provider: string;\n    id: string;\n    name: string;\n    description?: string;\n    displayGroup?: string;\n    inputModalities?: readonly ModelModality[];\n    badge?: LlmModelBadge;\n}',
   },
   {
     name: 'LlmModelReasoningInfo',
@@ -11272,7 +11290,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ModelCatalogModel',
-    declaration: 'export interface ModelCatalogModel {\n    readonly id: string;\n    readonly name: string;\n    readonly description?: string;\n    readonly reasoning?: ModelReasoning;\n    readonly badge?: LlmModelBadge;\n}',
+    declaration: 'export interface ModelCatalogModel {\n    readonly id: string;\n    readonly name: string;\n    readonly description?: string;\n    readonly displayGroup?: string;\n    readonly reasoning?: ModelReasoning;\n    readonly badge?: LlmModelBadge;\n}',
   },
   {
     name: 'ModelCatalogSelection',

@@ -152,6 +152,7 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
         await workspace.getByRole('button', { name: 'Stop generating' }).waitFor({ state: 'hidden', timeout: 4000 })
         await workspace.getByText(current, { exact: true }).first().click({ timeout: 4000 })
         await workspace.getByText('Model', { exact: true }).click({ timeout: 4000 })
+        for (const label of ['Office AI', 'Cloud AI']) await workspace.getByText(label, { exact: true }).waitFor({ timeout: 4000 })
         await workspace.getByText(next, { exact: true }).first().click({ timeout: 4000 })
         await workspace.getByText('Model', { exact: true }).waitFor({ state: 'hidden', timeout: 4000 })
         await workspace.getByText(next, { exact: true }).first().waitFor({ timeout: 4000 })
@@ -163,22 +164,18 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
         const prompts: string[] = []
         dialog.showMessageBox = async (_parent: Electron.BaseWindow | Electron.MessageBoxOptions, options?: Electron.MessageBoxOptions) => {
           prompts.push(options?.detail ?? '')
-          return { response: prompts.length === 1 ? 0 : 1, checkboxChecked: false }
+          return { response: 0, checkboxChecked: false }
         }
         return prompts
       })
-      await editor.fill('Cancel this')
-      await editor.press('Enter')
-      await expect.poll(() => warning.jsonValue()).toEqual([expect.stringContaining('earlier conversation context')])
-      expect(portal.usage.every(row => row.source === 'internal')).toBe(true)
-      await editor.fill('Allow this')
+      await editor.fill('Use external model')
       await editor.press('Enter')
       await workspace.getByText('Lify Dev · lify-external').first().waitFor({ timeout: 5000 })
       expect(portal.usage.filter(row => row.source === 'external')).toHaveLength(1)
       await editor.fill('Continue')
       await editor.press('Enter')
       await expect.poll(() => portal.usage.filter(row => row.source === 'external').length).toBe(2)
-      expect(await warning.jsonValue()).toHaveLength(2)
+      expect(await warning.jsonValue()).toEqual([])
       await choose(external, internal)
       await editor.fill('Back to internal')
       await editor.press('Enter')
@@ -187,8 +184,10 @@ it.skipIf(process.platform !== 'darwin' || !built).each(['zh-CN', 'en'] as const
       await choose(internal, external)
       await editor.fill('Ask again')
       await editor.press('Enter')
-      await expect.poll(async () => (await warning.jsonValue()).length).toBe(3)
       await expect.poll(() => portal.usage[5]?.status).toBe('success')
+      expect(await warning.jsonValue()).toEqual([])
+      await workspace.getByRole('button', { name: 'New session', exact: true }).first().click()
+      await workspace.getByText(external, { exact: true }).first().waitFor({ timeout: 5000 })
       const calls = portal.usage.map(({ model, source, status, code }) => ({ model, source, status, code }))
       await expect(JSON.stringify(calls, null, 2) + '\n').toMatchFileSnapshot('./expected/lify-model-calls.json')
     }

@@ -98,7 +98,10 @@ export function ModelSelect(
   const choices = useMemo(() => groups.flatMap(group => group.models.map(model => ({ group, model }))), [groups])
   const showSearch = choices.length > 4
   const groupIndexes = useMemo(() => groups.map(group => ({
-    group, index: new TextSearchIndex(group.models, model => ({ fuzzy: [model.name, model.id], substring: [model.description] })),
+    group,
+    index: new TextSearchIndex(group.models, model => ({
+      fuzzy: [model.name, model.id], substring: [model.description, model.displayGroup],
+    })),
   })), [groups])
   const filteredGroups = useMemo(() => groupIndexes.map(({ group, index }) => ({
     ...group, models: index.search(showSearch ? query : ''),
@@ -607,7 +610,7 @@ export function ModelSelect(
               >
                 {filteredGroups.map((group) => {
                   return (
-                    <MenuGroup key={group.id} label={group.provider.name}>
+                    <MenuGroup key={JSON.stringify([group.id, group.name])} label={group.provider.name}>
                       {group.models.map((model) => {
                         const index = modelIndex++
                         const selected = state.current?.provider === group.id && state.current.model === model.id

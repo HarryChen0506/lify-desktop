@@ -31,12 +31,14 @@
         {
           "id": "lify-internal",
           "name": "Lify Local",
+          "providerName": "Office AI",
           "source": "internal",
           "contextWindow": 128000
         },
         {
           "id": "lify-external",
           "name": "Lify Cloud",
+          "providerName": "Cloud AI",
           "source": "external",
           "contextWindow": 128000
         }
@@ -72,6 +74,7 @@
         {
           "id": "lify-internal",
           "name": "Lify Local",
+          "providerName": "Office AI",
           "source": "internal",
           "contextWindow": 128000
         }

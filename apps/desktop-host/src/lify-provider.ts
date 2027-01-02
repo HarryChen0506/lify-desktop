@@ -1,4 +1,6 @@
 /** Employee-only model and search providers. Host IPC carries route identifiers, never conversation content. */
+import { lstatSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { attributionHeaders, LlmAdapter, LlmError, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
@@ -9,12 +11,12 @@ import { z } from 'zod'
 const routes = z.object({
   endpoint: z.url(), locale: z.string(), searchURL: z.url().optional(),
   models: z.array(z.object({
-    id: z.string(), name: z.string(), source: z.enum(['internal', 'external']), contextWindow: z.number().int().positive(),
+    id: z.string(), name: z.string(), providerName: z.string().optional(), source: z.enum(['internal', 'external']), contextWindow: z.number().int().positive(),
   })),
 })
 type Routes = z.infer<typeof routes>
 type Authorize = (options: GenerateOptions, signal: AbortSignal) => Promise<string | null>
-const reply = z.object({ type: z.literal('lify-grant-result'), id: z.uuid(), ticket: z.union([z.string().regex(/^[\w-]{43}$/), z.literal('cancelled'), z.null()]) })
+const reply = z.object({ type: z.literal('lify-grant-result'), id: z.uuid(), ticket: z.union([z.string().regex(/^[\w-]{43}$/), z.null()]) })
 
 function grantChannel(ctx: Context): Authorize {
   const pending = new Map<string, (ticket: string | null) => void>()
@@ -43,7 +45,7 @@ function grantChannel(ctx: Context): Authorize {
     if (signal.aborted || !process.connected) { end(null); return }
     pending.set(id, end)
     signal.addEventListener('abort', cancel, { once: true })
-    process.send?.({ type: 'lify-grant', id, model: options.model, session: options.sessionId }, (error) => { if (error) end(null) })
+    process.send?.({ type: 'lify-grant', id, model: options.model }, (error) => { if (error) end(null) })
   })
 }
 
@@ -95,6 +97,7 @@ export class LifyAdapter extends LlmAdapter {
     return Promise.resolve(this.config.models.map((item) => {
       const scope = item.source === 'internal' ? this.text('内网', 'Internal') : this.text('外部', 'External')
       return { provider, id: item.id, name: item.name + ' · ' + scope, inputModalities: ['text'] as const,
+        ...item.providerName && { displayGroup: item.providerName },
         context: { contextWindow: item.contextWindow } }
     }))
   }
@@ -112,7 +115,6 @@ export class LifyAdapter extends LlmAdapter {
     try {
       const ticket = await this.authorize(options, signal)
       signal.throwIfAborted()
-      if (ticket === 'cancelled') throw new LlmError(this.text('已取消外发。', 'External request cancelled.'), 'ABORTED')
       if (!ticket) throw new LlmError(this.text('无法获得模型授权，请刷新账号。', 'Model access unavailable. Refresh your account.'), 'AUTH')
       const response = await fetch(this.config.endpoint, {
         method: 'POST', redirect: 'error', credentials: 'omit', signal,
@@ -219,12 +221,46 @@ export function searxng(url: string | undefined): WebSearchProvider {
   }
 }
 
+/** Keep the last explicit choice beside the employee's managed overlay.
+ * @param ctx - Host publishing changes to open model pickers.
+ * @param directory - Employee-specific desktop directory.
+ * @param models - Current verified model list.
+ * @returns A preference store restricted to available employee models.
+ */
+export function modelPreference(ctx: Context, directory: string, models: Routes['models']) {
+  const path = join(directory, 'lify-last-model')
+  const available = new Set(models.map(item => item.id))
+  let current: string | undefined
+  try {
+    const info = lstatSync(path, { throwIfNoEntry: false })
+    if (info?.isFile() && info.size <= 80) {
+      const id = readFileSync(path, 'utf8')
+      if (available.has(id)) current = id
+    }
+  } catch {
+    ctx.logger.warn('Lify: cannot read model preference')
+  }
+  return {
+    current: () => current === undefined ? undefined : { provider: 'lify', model: current },
+    save(next: { provider: string; model: string }) {
+      if (next.provider !== 'lify' || !available.has(next.model)) return
+      current = next.model
+      ctx.emit('llm/models-updated', 'lify')
+      const temp = path + '.' + randomUUID()
+      writeFileSync(temp, current, { mode: 0o600, flag: 'wx' })
+      renameSync(temp, path)
+    },
+  }
+}
+
 /** Bind the verified desktop catalog after profile startup and before advertising readiness.
  * @param ctx - Employee-owned Host context.
  * @param raw - Public route configuration from the main process.
+ * @param overlay - Managed profile path scoped to this employee.
  */
-export function installLifyProviders(ctx: Context, raw: string): void {
+export function installLifyProviders(ctx: Context, raw: string, overlay: string): void {
   const config = routes.parse(JSON.parse(raw))
+  ctx.provide('modelPreference', modelPreference(ctx, dirname(overlay), config.models))
   ctx.llm.registerAdapter(['lify'], new LifyAdapter(config, grantChannel(ctx)))
   const url = config.searchURL
   ctx.effect(() => ctx.web.registerSearchProvider(searxng(url)))

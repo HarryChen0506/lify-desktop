@@ -51,7 +51,7 @@ function optionsOf(directory: ModelDirectoryState, t: TranslateNS<'model'>): Sel
       rows.push({
         id: rowId(group.id, model.id),
         label: model.name,
-        group: { name: group.id, label: group.name },
+        group: { name: model.displayGroup === undefined ? group.id : JSON.stringify([group.id, group.name]), label: group.name },
         ...(directory.current !== null
           && directory.current.provider === group.id
           && directory.current.model === model.id

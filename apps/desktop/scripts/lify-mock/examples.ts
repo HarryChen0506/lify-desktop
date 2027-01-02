@@ -25,8 +25,8 @@ export const employees = {
 export const config = {
   foregroundMinutes: 5, backgroundMinutes: 15,
   environment: 'dev', version: 1, offlineHours: 24, deviceLimit: 5, models: [
-    { id: 'lify-internal', name: 'Lify Local', source: 'internal', contextWindow: 128000 },
-    { id: 'lify-external', name: 'Lify Cloud', source: 'external', contextWindow: 128000 },
+    { id: 'lify-internal', name: 'Lify Local', providerName: 'Office AI', source: 'internal', contextWindow: 128000 },
+    { id: 'lify-external', name: 'Lify Cloud', providerName: 'Cloud AI', source: 'external', contextWindow: 128000 },
   ], defaultModel: 'lify-internal',
 } as const
 

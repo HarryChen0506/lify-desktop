@@ -74,6 +74,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   mcpClientHost: 'mcp.md',
   mcpAccounts: 'mcp.md',
   agentDefaultModel: 'core.md',
+  modelPreference: 'core.md',
   agentPresets: 'core.md',
   agents: 'core.md',
   approval: 'approval.md',

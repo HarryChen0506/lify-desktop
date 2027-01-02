@@ -19,6 +19,17 @@ it('reads complete selections from volatile config and clears omitted reasoning 
   expect(consumer.currentSelection()).toEqual({ provider: 'p', model: 'm' })
 })
 
+it('uses a deployment preference for new agents while retaining the configured fallback', async () => {
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(DefaultModel, { provider: 'test', model: 'original' })
+  let choice: { provider: string; model: string } | undefined
+  ctx.provide('modelPreference', { current: () => choice, save: (next: { provider: string; model: string }) => { choice = next } })
+  expect(ctx.agentDefaultModel.currentSelection().model).toBe('original')
+  await ctx.agentDefaultModel.saveSelection({ provider: 'test', model: 'next' })
+  expect(ctx.agentDefaultModel.currentSelection().model).toBe('next')
+})
+
 it('persists complete selections through its owning profile entry', async () => {
   const { configurationFixture } = await import('../../../settings/settings/tests/configuration-fixture.ts')
   const { ctx } = await configurationFixture({ hmr: false })

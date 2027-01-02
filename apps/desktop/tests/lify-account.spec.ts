@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { employees } from '../scripts/lify-mock/examples.ts'
+import { config as mockConfig, employees } from '../scripts/lify-mock/examples.ts'
 import { startMockPortal } from '../scripts/lify-mock/portal.ts'
 import { verifyLifyPolicy, lifyDevice } from '../src/lify-policy.ts'
 import { installLifyAccount } from '../src/lify-account.ts'
@@ -600,6 +600,26 @@ it.each(['revoked', 'incompatible'] as const)('blocks offline reuse when the ret
   expect(await f.enterprise('reconnect')).toEqual({ phase: 'error', reason: flag === 'revoked' ? 'denied' : flag })
   expect(await f.vault.read()).toBeUndefined()
   expect(f.canUse('history')).toBe(false)
+})
+
+it('accepts new signed display labels on upgrade but rejects same-version policy changes', async () => {
+  const f = await fixture()
+  const model = mockConfig.models[0]
+  const label = model.providerName
+  try {
+    Reflect.deleteProperty(model, 'providerName')
+    await f.login()
+  } finally {
+    Object.assign(model, { providerName: label })
+  }
+  const next = await f.restart()
+  expect(await next.enterprise('read')).toMatchObject({ phase: 'signedIn' })
+  expect(next.modelPolicy()?.models[0]?.providerName).toBe(label)
+  f.controls.unavailable = true
+  await next.recheck()
+  f.controls.unavailable = false
+  f.controls.noModels = true
+  expect(await next.enterprise('reconnect')).toEqual({ phase: 'error', reason: 'policy' })
 })
 
 it('applies a newer signed configuration and rejects downgrades', async () => {

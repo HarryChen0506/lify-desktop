@@ -957,7 +957,15 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Default Agent model selection',
     mode: 'core',
     consumers: ['api-session-controller', 'headless'],
-    note: 'Reads the default ModelSelection from volatile Config and saves selections through the profile editor.',
+    note: 'Uses the deployment preference when available and otherwise reads the default from Config and saves through the profile editor.',
+  },
+  {
+    key: 'modelPreference',
+    pkg: 'agent-default-model',
+    title: 'User model preference',
+    mode: 'service',
+    consumers: ['agent-default-model'],
+    note: 'Stores the last available user selection for deployments with a read-only profile override.',
   },
   {
     key: 'auxiliaryModel',

@@ -45,6 +45,11 @@ async function read(url: string, headers: Record<string, string>, signal: AbortS
 /** The verified settings and the encrypted representation are updated together. */
 export type VerifiedPolicy = ReturnType<typeof verifyLifyPolicy> & { record: PolicyRecord }
 
+// A Portal upgrade can add display labels without publishing a new policy revision.
+function policyContent(settings: VerifiedPolicy['settings']) {
+  return JSON.stringify({ ...settings, models: settings.models.map(({ providerName: _label, ...model }) => model) })
+}
+
 /**
  * Scope all checks to the pinned issuer and device.
  * @param installation - Immutable public installation settings.
@@ -69,7 +74,7 @@ export function policyClient(installation: Installation) {
     if (!version || (previous && version < previous.settings.version)) return { ok: false, reason: 'policy' }
     let config: unknown = previous?.record.config
     if (reload || previous?.settings.version !== version) {
-      const response = await read(base + '/client/config', auth, signal)
+      const response = await read(base + '/client/config', { ...auth, 'x-lify-model-groups': '1' }, signal)
       if (!response.ok) {
         if (previous && response.reason === 'network') previous.record.blocked = true
         return response
@@ -80,7 +85,7 @@ export function policyClient(installation: Installation) {
       const record = policyRecord.parse({ config, lease: lease.value, lastSeen: Date.now() })
       const value = validate(record, userId, nonce)
       if (previous && version === previous.settings.version
-        && JSON.stringify(previous.settings) !== JSON.stringify(value.settings)) return { ok: false, reason: 'policy' }
+        && policyContent(previous.settings) !== policyContent(value.settings)) return { ok: false, reason: 'policy' }
       return { ok: true, value }
     } catch {
       return { ok: false, reason: 'policy' }

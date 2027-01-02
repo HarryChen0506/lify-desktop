@@ -1,11 +1,10 @@
-/** The main process owns consent and exchanges login credentials for single-call grants. */
-import { dialog, type BrowserWindow } from 'electron'
+/** The main process exchanges login credentials for single-call grants. */
 import { z } from 'zod'
 import type { DesktopHostChannel } from './host-process.ts'
 import type { VerifiedPolicy } from './lify-policy-client.ts'
 
 const request = z.object({
-  type: z.literal('lify-grant'), id: z.uuid(), model: z.string().max(80), session: z.string().max(256).optional(),
+  type: z.literal('lify-grant'), id: z.uuid(), model: z.string().max(80),
 })
 const cancel = z.object({ type: z.literal('lify-cancel'), id: z.uuid() })
 
@@ -33,38 +32,18 @@ export function enterpriseOverlay(primary: string | null, personal: boolean) {
 interface Authority {
   policy: VerifiedPolicy['settings']
   signal: AbortSignal
-  language(): string
-  window(): BrowserWindow | undefined
   issue(model: string, signal: AbortSignal): Promise<string | undefined>
 }
 
-/** Bind consent to this Host and session. Changing to internal inference clears the external approval.
+/** Only request a single-call grant for a model in the signed employee policy.
  * @param authority - Captured employee policy and main-process access checks.
  * @returns Private child IPC handler.
  */
 export function modelChannel(authority: Authority): DesktopHostChannel {
-  const consent = new Map<string, string>()
   const pending = new Map<string, AbortController>()
-  async function grant(model: string, session: string | undefined, signal: AbortSignal) {
+  async function grant(model: string, signal: AbortSignal) {
     const route = authority.policy.models.find(item => item.id === model)
     if (!route || signal.aborted) return
-    if (route.source === 'internal') {
-      if (session) consent.delete(session)
-    } else if (!session || consent.get(session) !== model) {
-      const window = authority.window()
-      if (!window || window.isDestroyed()) return
-      const zh = authority.language() === 'zh-CN'
-      const result = await dialog.showMessageBox(window, {
-        signal, type: 'warning', defaultId: 0, cancelId: 0,
-        buttons: zh ? ['取消', '允许本次对话外发'] : ['Cancel', 'Allow for this conversation'],
-        message: (zh ? '确认使用外部模型 · ' : 'Use external model · ') + route.name,
-        detail: zh ? '提问、文件、工具结果、记忆及已有对话上下文可能发送给外部供应商。请确认公司允许外发这些数据。'
-          : 'Prompts, files, tool results, memory and earlier conversation context may reach an external provider. Check company policy before sending.',
-      })
-      if (result.response !== 1) return 'cancelled'
-      signal.throwIfAborted()
-      if (session) consent.set(session, model)
-    }
     return authority.issue(model, signal)
   }
   return {
@@ -74,12 +53,12 @@ export function modelChannel(authority: Authority): DesktopHostChannel {
         if (stop.success) { pending.get(stop.data.id)?.abort(); return true }
         const parsed = request.safeParse(message)
         if (!parsed.success) return false
-        const { id, model, session } = parsed.data
+        const { id, model } = parsed.data
         if (pending.has(id)) return true
         const controller = new AbortController()
         pending.set(id, controller)
         const signal = AbortSignal.any([authority.signal, controller.signal])
-        void grant(model, session, signal).catch(() => undefined).then((ticket) => {
+        void grant(model, signal).catch(() => undefined).then((ticket) => {
           pending.delete(id)
           if (signal.aborted || host.stopping() || !child.connected) return
           child.send({ type: 'lify-grant-result', id, ticket: ticket ?? null }, (error) => {

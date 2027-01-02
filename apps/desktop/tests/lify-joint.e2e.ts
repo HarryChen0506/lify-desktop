@@ -186,25 +186,22 @@ it.skipIf(!portal)('runs Lify Dev against a disposable Portal and loopback infer
     const prompts: string[] = []
     dialog.showMessageBox = async (_parent: Electron.BaseWindow | Electron.MessageBoxOptions, options?: Electron.MessageBoxOptions) => {
       prompts.push(options?.detail ?? '')
-      return { response: prompts.length === 1 ? 0 : 1, checkboxChecked: false }
+      return { response: 0, checkboxChecked: false }
     }
     return prompts
   })
-  await send('Cancel this')
-  await expect.poll(() => warnings.jsonValue()).toEqual([expect.stringContaining('earlier conversation context')])
-  expect(await state()).toMatchObject({ calls: ['internal', 'internal'], grants: 0 })
-  await send('Allow this')
+  await send('Use external model')
   await workspace.getByText('Joint reply external').first().waitFor()
   await send('Continue')
   await expect.poll(async () => (await state()).usage[3]?.status).toBe('success')
-  expect(await warnings.jsonValue()).toHaveLength(2)
+  expect(await warnings.jsonValue()).toEqual([])
   await choose(external, internal)
   await send('Back to internal')
   await expect.poll(async () => (await state()).usage[4]?.status).toBe('success')
   await choose(internal, external)
   await send('Ask again')
   await expect.poll(async () => (await state()).usage[5]?.status).toBe('success')
-  expect(await warnings.jsonValue()).toHaveLength(3)
+  expect(await warnings.jsonValue()).toEqual([])
   await choose(external, internal)
   const calls = (await state()).usage.map(({ model, source, status, code }) => ({ model, source, status, ...(code && { code }) }))
   expect(calls).toEqual(JSON.parse(readFileSync(join(import.meta.dirname, 'expected/lify-model-calls.json'), 'utf8')))

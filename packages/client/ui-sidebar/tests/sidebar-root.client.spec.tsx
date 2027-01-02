@@ -532,12 +532,14 @@ it('wires the shell.leading controls to the shared sidebar actions', () => {
   expect(screen.queryByRole('button', { name: en['session.new.label'] })).toBeNull()
 })
 
-it.each([undefined, 'darwin', 'win32'] as const)('shows the macOS brand and Desktop New Session controls in the collapsed header (%s)', (platform) => {
+it.each([undefined, 'darwin', 'win32'] as const)('shows the panel opener and retains Desktop New Session in the collapsed header (%s)', (platform) => {
   if (platform !== undefined) document.documentElement.dataset.platform = platform
   const props = makeHeaderProps()
   render(<HeaderLeadingControls {...props} />)
   const opener = screen.getByRole('button', { name: en['toggle.open'] })
-  expect(opener.querySelector('img[width="24"][height="24"]') !== null).toBe(platform === 'darwin')
+  expect(opener.querySelector('[data-icon="dsw-icon-panel-left-outline-regular"]')).toBeTruthy()
+  fireEvent.click(opener)
+  expect(props.toggleSidebar).toHaveBeenCalledOnce()
   expect(screen.queryByRole('button', { name: en['session.new.label'] }) !== null).toBe(platform !== undefined)
 })
 

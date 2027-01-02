@@ -99,6 +99,27 @@ beforeEach(() => {
 
 afterEach(cleanup)
 
+it('groups interleaved models by display provider while selecting the shared route', async () => {
+  const select = vi.fn(async () => ({ ok: true as const, value: undefined }))
+  const directory = createSnapshotStore(state({
+    current: { provider: 'lify', model: 'one' },
+    groups: [{ id: 'lify', name: 'lify', models: [
+      { id: 'one', name: 'First', displayGroup: 'Local' },
+      { id: 'two', name: 'Second', displayGroup: 'Cloud' },
+      { id: 'three', name: 'Third', displayGroup: 'Local' },
+    ] }],
+  }))
+  render(<ModelSelect {...responsiveHooks()} locked={false} available directory={directory} load={vi.fn()}
+    resolveText={resolveText} select={select} t={t} renderSlot={renderLabel} />)
+  fireEvent.click(screen.getByRole('button', { name: /^选择模型/ }))
+  fireEvent.click(screen.getByRole('menuitem', { name: /^模型/ }))
+  expect(screen.getByText('Local')).toBeTruthy()
+  expect(screen.getByText('Cloud')).toBeTruthy()
+  expect(screen.getAllByRole('menuitemradio').map(row => row.textContent)).toEqual(['First', 'Third', 'Second'])
+  fireEvent.click(screen.getByRole('menuitemradio', { name: 'Second' }))
+  await waitFor(() => { expect(select).toHaveBeenCalledWith({ provider: 'lify', model: 'two' }) })
+})
+
 describe('ModelSelect label slot', () => {
   it('distinguishes identical model names and ids by provider across all placements and restores labels on unload', async () => {
     const runtime = await SlotTestRuntime.create()

@@ -169,7 +169,7 @@ async function main(): Promise<void> {
     authentication.dispose()
   }, 'desktop-host: authentication channel')
   installOperationDiagnostics(ctx, record => send({ type: 'plugin-operation', record }), 32, runId)
-  if (enterprise && routes) installLifyProviders(ctx, routes)
+  if (enterprise && routes && overlay) installLifyProviders(ctx, routes, overlay)
   control.updateTasks = installDesktopUpdateTaskControl(ctx)
   control.quitInspection = installDesktopQuitInspection(ctx)
   if (enterprise) installLifyOutcomes(ctx, (success) => {

@@ -254,7 +254,7 @@ export function AuxiliaryModels({ tasks, data, readOnly, loading, t, reload, slo
   const routes = new Map<string, { route: Route; model: ModelCatalogModel }>()
   const groups: MenuEntry[] = []
   for (const group of pickerGroups(catalog.groups)) {
-    groups.push({ type: 'label', id: `provider:${group.id}`, text: group.name })
+    groups.push({ type: 'label', id: `provider:${JSON.stringify([group.id, group.name])}`, text: group.name })
     for (const model of group.models) {
       const route = { provider: group.id, model: model.id }
       const key = keyOf(route)

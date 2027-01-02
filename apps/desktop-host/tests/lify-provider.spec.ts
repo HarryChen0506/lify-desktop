@@ -1,6 +1,10 @@
 /** Exercise employee routes without contacting any external provider. */
-import { afterEach, expect, it, vi } from 'vitest'
-import { LifyAdapter, searxng } from '../src/lify-provider.ts'
+import { Context } from '@deepseek-ai/cordis'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, onTestFinished, expect, it, vi } from 'vitest'
+import { LifyAdapter, modelPreference, searxng } from '../src/lify-provider.ts'
 
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -15,17 +19,35 @@ const model = 'local'
 const options = { provider: 'lify', model, messages: [] }
 const routes = { endpoint, locale: 'en', models: [
   { id: model, source: 'internal' as const, contextWindow: 8192, name: 'Local' },
-  { id: 'other', source: 'external' as const, contextWindow: 8192, name: 'Other' },
+  { id: 'other', source: 'external' as const, contextWindow: 8192, name: 'Other', providerName: 'Cloud' },
 ] }
 
-it('denies missing routes before authorization and never dispatches cancelled external requests', async () => {
-  const authorize = vi.fn(async () => 'cancelled')
+it('restores only the employee’s last allowed choice and refreshes open pickers', () => {
+  const ctx = new Context()
+  const root = mkdtempSync(join(tmpdir(), 'lify-model-'))
+  onTestFinished(() => { rmSync(root, { recursive: true, force: true }); return ctx.fiber.dispose() })
+  const changed = vi.fn()
+  ctx.on('llm/models-updated', changed)
+  const store = modelPreference(ctx, root, routes.models)
+  expect(store.current()).toBeUndefined()
+  store.save({ provider: 'lify', model: 'other' })
+  store.save({ provider: 'lify', model: 'unknown' })
+  expect(changed).toHaveBeenCalledExactlyOnceWith('lify')
+  expect(store.current()).toEqual({ provider: 'lify', model: 'other' })
+  expect(modelPreference(ctx, root, routes.models).current()).toEqual(store.current())
+  expect(modelPreference(ctx, root, routes.models.slice(0, 1)).current()).toBeUndefined()
+  expect(modelPreference(ctx, mkdtempSync(join(root, 'other-')), routes.models).current()).toBeUndefined()
+})
+
+it('denies missing routes before authorization and never dispatches denied external requests', async () => {
+  const authorize = vi.fn(async () => null)
   const send = vi.fn()
   vi.stubGlobal('fetch', send)
   const adapter = new LifyAdapter(routes, authorize)
   await expect(collect(adapter.stream({ ...options, model: 'unknown' }))).rejects.toMatchObject({ code: 'UNKNOWN_MODEL' })
   expect(authorize).not.toHaveBeenCalled()
-  await expect(collect(adapter.stream({ ...options, model: 'other' }))).rejects.toMatchObject({ code: 'ABORTED' })
+  await expect(collect(adapter.stream({ ...options, model: 'other' }))).rejects.toMatchObject({ code: 'AUTH' })
+  expect(await adapter.listModels('lify')).toMatchObject([{ id: model }, { id: 'other', provider: 'lify', displayGroup: 'Cloud' }])
   expect(send).not.toHaveBeenCalled()
 })
 

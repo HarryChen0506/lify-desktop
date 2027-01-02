@@ -46,6 +46,7 @@ const config = z.strictObject({
   foregroundMinutes: version.max(1440), backgroundMinutes: version.max(1440),
   models: z.array(z.strictObject({
     id: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/), name: z.string().trim().min(1).max(100),
+    providerName: z.string().trim().min(1).max(100).optional(),
     source: z.enum(['internal', 'external']), contextWindow: version,
   })),
   defaultModel: z.string().nullable(),

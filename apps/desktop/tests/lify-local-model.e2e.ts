@@ -189,32 +189,25 @@ it.skipIf(!run)('streams through the retained gateway and checks search and diag
   await choose(internal, external)
   const warnings = await app.evaluateHandle(({ dialog }) => {
     const prompts: boolean[] = []
-    const show = dialog.showMessageBox.bind(dialog)
     dialog.showMessageBox = async (_parent: Electron.BaseWindow | Electron.MessageBoxOptions, options?: Electron.MessageBoxOptions) => {
       prompts.push(Boolean(options?.detail?.includes('earlier conversation context')))
-      if (prompts.length === 3) dialog.showMessageBox = show
-      return { response: prompts.length === 1 ? 0 : 1, checkboxChecked: false }
+      return { response: 0, checkboxChecked: false }
     }
     return prompts
   })
-  const before = state()
-  await send('Cancel this')
-  await expect.poll(() => warnings.jsonValue()).toEqual([true])
-  await stop().waitFor({ state: 'hidden' })
-  expect(state()).toEqual(before)
-  await send('Allow this')
+  await send('Use external model')
   await workspace.getByText('Joint reply external').first().waitFor()
   await settled(0, 'success', 'external')
   await send('Continue')
   await settled(0, 'success', 'external')
-  expect(await warnings.jsonValue()).toEqual([true, true])
+  expect(await warnings.jsonValue()).toEqual([])
   await choose(external, internal)
   await send('Back to internal')
   await settled(0)
   await choose(internal, external)
   await send('Ask again')
   await settled(0, 'success', 'external')
-  expect(await warnings.jsonValue()).toEqual([true, true, true])
+  expect(await warnings.jsonValue()).toEqual([])
   await choose(external, internal)
   const calls = state().usage.slice(baseline.calls).map(({ model, source, status, code }) => ({
     model, source, status, ...(code && { code }),

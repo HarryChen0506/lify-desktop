@@ -889,6 +889,26 @@ Types: [Session](session.md) · [SessionData](session.md)
 
 Source: [`packages/core/agent/src/index.ts`](../../packages/core/agent/src/index.ts)
 
+<a id="ctxmodelpreference--modelpreference"></a>
+
+### `ctx.modelPreference` — `ModelPreference`
+
+Deployment-owned storage for user choices independent of the configured fallback.
+
+```ts cordis-catalog
+/** Read the active user preference.
+ * @returns The last choice when it is still available.
+ */
+current(): ModelSelection | undefined
+
+/** Store a user selection for new sessions.
+ * @param next - Validated choice for future sessions.
+ */
+save(next: ModelSelection): void
+```
+
+Source: [`packages/core/agent-default-model/src/index.ts`](../../packages/core/agent-default-model/src/index.ts)
+
 <a id="agent-events"></a>
 
 ### `agent/*` events

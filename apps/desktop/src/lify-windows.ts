@@ -236,8 +236,7 @@ export function enterpriseWindows(profile: ReturnType<typeof resolveLifyProfile>
         if (authorized(value) && ![...value.windows].some(w => w.isFocused())) runtime.background.outcome(success)
       },
       channels: !value.online ? [] : [modelChannel({
-        policy, signal: value.abort.signal, language: () => runtime.locale,
-        window: () => [...value.windows].find(window => !window.isDestroyed() && window.webContents.getURL().startsWith(SCHEME + '://app/')),
+        policy, signal: value.abort.signal,
         issue: (model, signal) => account.issueModel(value.id, policy.version, model, signal),
       })],
       environment: { ...space.environment,
